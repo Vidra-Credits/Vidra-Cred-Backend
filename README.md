@@ -1,6 +1,6 @@
 # VidraCred
 
-Proyecto de cuenta corriente comercial. Aplicación publicada: [vidracred.vercel.app](https://vidracred.vercel.app/). Informe académico local: [TF_VidraCred_Final.docx](../Entrega_TF/TF_VidraCred_Final.docx).
+Proyecto de cuenta corriente comercial. Aplicación publicada: [vidracred.vercel.app](https://vidracred.vercel.app/).
 
 ## Iniciar
 

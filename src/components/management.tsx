@@ -2,9 +2,9 @@
 
 import {useEffect,useState,type ReactNode} from "react";
 import {ArrowRight,Package,Plus} from "lucide-react";
-import {D,POLICY,RuleError,creditLine,teaFromNominal,type Compounding} from "@/lib/finance";
+import {D,POLICY,RuleError,creditLine} from "@/lib/finance";
 import {api,Badge,Empty,errorMessage,Field,fmt,Modal,Notice,PageTitle,rate,textValue,useErrorFocus,useReplayKey,useSubmission,type ApiError} from "./ui";
-import {compoundingLabels,saleModeLabels,type ClientRow,type Data,type Go,type Notify,type PackageRow,type Refresh,type StoreRow} from "./workspace-types";
+import {saleModeLabels,type ClientRow,type Data,type Go,type Notify,type PackageRow,type Refresh,type StoreRow} from "./workspace-types";
 
 export function ProductPhoto({src,alt=""}:{src?:string|null;alt?:string}) {
   const [broken,setBroken]=useState<string|null>(null);
@@ -61,34 +61,9 @@ export function EditForm({title,onClose,onSave,children,submitLabel="Guardar cam
   </Modal>;
 }
 
-function RateFields({client,moratory=false,error}:{client?:ClientRow;moratory?:boolean;error:ApiError|null}) {
-  const [kind,setKind]=useState(moratory?client?.mora_kind??"TEA":client?.rate_kind??"TEA");
-  const kindName=moratory?"moraKind":"rateKind",rateName=moratory?"moraTea":"tea",compoundingName=moratory?"moraCompounding":"compounding";
-  const raw=moratory?(client?.mora_kind==="TNA"?client.mora_input:client?.mora_tea)??POLICY.mora
-    :(client?.rate_kind==="TNA"?client.rate_input:client?.tea)??"0.20";
-  return <div className="form-grid">
-    <Field label={moratory?"Tipo de tasa moratoria":"Tipo de tasa compensatoria"} hint="TEA efectiva o TNA nominal." error={error}>
-      <select name={kindName} value={kind} onChange={e=>setKind(e.target.value as "TEA"|"TNA")}><option>TEA</option><option>TNA</option></select>
-    </Field>
-    <Field label={moratory?"Tasa moratoria (%)":"Tasa compensatoria (%)"} hint={moratory?"La TEA equivalente debe alcanzar la compensatoria y no exceder 200 %.":"TEA equivalente de 15 % a 25 %."} error={error}>
-      <input name={rateName} type="number" min={0} max={moratory?200:100} step="any" required defaultValue={new D(raw).mul(100).toString()}/>
-    </Field>
-    {kind==="TNA"&&<Field label={moratory?"Capitalización moratoria":"Capitalización compensatoria"} hint="Frecuencia con que se capitaliza la TNA." error={error}>
-      <select name={compoundingName} defaultValue={(moratory?client?.mora_compounding:client?.compounding)??"MENSUAL"}>
-        {Object.entries(compoundingLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-      </select>
-    </Field>}
-  </div>;
-}
-
-function clientRate(form:FormData,moratory=false) {
-  const kind=textValue(form,moratory?"moraKind":"rateKind"),field=moratory?"moraTea":"tea";
-  const compounding=textValue(form,moratory?"moraCompounding":"compounding") as Compounding;
-  try {
-    const value=new D(textValue(form,field)).div(100),nominal=kind==="TNA";
-    const effective=nominal?teaFromNominal(value,compounding):value;
-    return {effective:effective.toFixed(12),kind,nominal:nominal?value.toFixed(12):null,compounding:nominal?compounding:null};
-  } catch {throw new RuleError("Ingrese una tasa válida.",field);}
+function clientRate(form:FormData,field:"tea"|"moraTea") {
+  try {return new D(textValue(form,field)).div(100).toFixed(12);}
+  catch {throw new RuleError("Ingrese una tasa válida.",field);}
 }
 
 export function Clients({data,asOf,refresh,notify,go,selected}:{data:Data;asOf:string;refresh:Refresh;notify:Notify;go:Go;selected?:string}) {
@@ -117,13 +92,11 @@ export function Clients({data,asOf,refresh,notify,go,selected}:{data:Data;asOf:s
     {selected&&!linked&&<Notice error={{error:"La cuenta no está disponible en esta tienda."}}/>}
     {target&&!data.actor.readOnly&&<EditForm key={client?.id??"nuevo"} title={client?client.name:"Nuevo cliente"} onClose={close}
       onSave={async(f,key)=>{
-        const compensatory=clientRate(f),mora=clientRate(f,true);
         const cutDay=textValue(f,"cutDay"),payDay=textValue(f,"payDay");
         const portalEmail=textValue(f,"portalEmail"),portalPassword=textValue(f,"portalPassword");
         await api("clients",{
           id:client?.id,storeId:data.storeId,name:textValue(f,"name"),document:textValue(f,"document"),phone:textValue(f,"phone"),address:textValue(f,"address"),
-          currency:textValue(f,"currency"),tea:compensatory.effective,rateKind:compensatory.kind,rateInput:compensatory.nominal,compounding:compensatory.compounding,
-          moraTea:mora.effective,moraKind:mora.kind,moraInput:mora.nominal,moraCompounding:mora.compounding,
+          currency:textValue(f,"currency"),tea:clientRate(f,"tea"),moraTea:clientRate(f,"moraTea"),
           cutDay:cutDay?Number(cutDay):null,payDay:payDay?Number(payDay):null,
           creditLimit:textValue(f,"creditLimit"),maxMonths:Number(f.get("maxMonths")),active:f.has("active"),
           approval:textValue(f,"approval"),approvalNote:textValue(f,"approvalNote"),
@@ -139,14 +112,18 @@ export function Clients({data,asOf,refresh,notify,go,selected}:{data:Data;asOf:s
           <Field label="Teléfono" hint="Opcional. Hasta 20 caracteres." error={err}><input name="phone" type="tel" maxLength={20} defaultValue={client?.phone}/></Field>
           <Field label="Dirección" hint="Opcional. Dirección de contacto." error={err}><input name="address" maxLength={200} defaultValue={client?.address}/></Field>
           <Field label="Moneda" hint="Moneda de la línea y de las compras." error={err}><select name="currency" defaultValue={client?.currency??"PEN"}><option>PEN</option><option>USD</option></select></Field>
+          <Field label="TEA compensatoria (%)" hint="De 15 % a 25 %." error={err}>
+            <input name="tea" type="number" min={15} max={25} step="any" required defaultValue={new D(client?.tea??"0.20").mul(100).toString()}/>
+          </Field>
           <Field label="Línea asignada" hint="Entre 1 000 y 1 000 000 en la moneda elegida." error={err}><input required name="creditLimit" type="number" min={1000} max={1000000} step="0.01" defaultValue={client?.credit_limit??"5000"}/></Field>
           <Field label="Plazo máximo" hint="Cantidad máxima de cuotas mensuales." error={err}><select name="maxMonths" defaultValue={client?.max_months??5}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n} {n===1?"mes":"meses"}</option>)}</select></Field>
           <Field label="Estado de la cuenta" hint="Aprobada habilita las compras a crédito." error={err}><select name="approval" defaultValue={client?.approval??"APROBADO"}><option value="PENDIENTE">En revisión</option><option value="APROBADO">Aprobada</option><option value="RECHAZADO">Rechazada</option></select></Field>
         </div>
-        <RateFields client={client} error={err}/>
         <details className="advanced"><summary>Condiciones avanzadas</summary>
           <div className="form-stack">
-            <RateFields client={client} moratory error={err}/>
+            <Field label="TEA moratoria (%)" hint="Desde la TEA compensatoria hasta 200 %." error={err}>
+              <input name="moraTea" type="number" min={0} max={200} step="any" required defaultValue={new D(client?.mora_tea??POLICY.mora).mul(100).toString()}/>
+            </Field>
             <div className="form-grid">
               <Field label="Día de corte propio" hint={`Opcional. Valor de la tienda: día ${shop?.cut_day??25}.`} error={err}><input name="cutDay" type="number" min={1} max={31} defaultValue={client?.cut_day??""}/></Field>
               <Field label="Día de pago propio" hint={`Indique ambos días o herede el calendario de la tienda: pago el día ${shop?.pay_day??5}.`} error={err}><input name="payDay" type="number" min={1} max={30} defaultValue={client?.pay_day??""}/></Field>

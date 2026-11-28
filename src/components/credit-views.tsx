@@ -35,12 +35,6 @@ export function ScheduleView({schedule,rows,currency}:{schedule:Schedule;rows?:S
         {headings.map(label=><th key={label} scope="col" role="columnheader">{label}</th>)}
       </tr></thead>
       <tbody role="rowgroup">
-        {!single&&<tr className="financial-base" role="row">
-          <th scope="row" role="rowheader">0 <small>Desfase</small></th>
-          {cells([date(schedule.baseDate),"—",percent(schedule.input.tea),percent(schedule.teq),
-            amount(schedule.input.amount),amount(schedule.initialInterest),"—","—",amount(schedule.initialBalance),
-            ...(rows?["—","—","—","—","—","—"]:[])])}
-        </tr>}
         {schedule.rows.map((item,i)=>{
           const row=rows?.[i];
           return <tr key={item.number} role="row">

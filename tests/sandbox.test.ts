@@ -29,14 +29,14 @@ test('ediciones de cuota, interés, amortización y saldo propagan y concilian',
     assert.equal(changed.rows.at(-1)!.closing,'0.00');
   }
 });
-test('TEA y TEQ se propagan; un tramo posterior recupera la tasa pactada',()=>{
-  const changed=reconciles({1:{tea:'0.4'}});
-  assert.equal(changed.rows[0].tea,'0.200000000000');
-  assert.ok(changed.rows.slice(1).every(r=>r.tea==='0.400000000000'));
-  const q=reconciles({1:{teq:'0.01'}});
-  assert.ok(new D(q.rows[1].teq!).minus('0.01').abs().lt('0.000000000001'));
-  const stepped=sandbox({...input,rateSteps:[{from:4,tea:'0.18'}]},delays,'0.35',{1:{tea:'0.4'}});
-  assert.equal(stepped.rows[3].tea,'0.180000000000');
+test('una modificación de la TEA recalcula todo el cronograma y se rechazan los tramos',()=>{
+  const original=sandbox(input,delays,'0.35');
+  const updated=sandbox({...input,tea:'0.18'},delays,'0.35');
+  assert.ok(updated.rows.every(row=>row.tea==='0.180000000000'));
+  assert.ok(updated.rows.every(row=>row.teq===updated.schedule.teq));
+  assert.notEqual(updated.rows[0].payment,original.rows[0].payment);
+  assert.equal(updated.rows.at(-1)!.closing,'0.00');
+  assert.throws(()=>sandbox({...input,rateSteps:[{from:4,tea:'0.18'}]},delays,'0.35'),/TEA general/);
 });
 test('mora editable se suma a la cuota y el total puede determinar la cuota base',()=>{
   const m=reconciles({1:{lateFee:'25'}});
@@ -63,15 +63,15 @@ test('gracias editables, errores recuperables y saldo final manual explícito',(
   }
 });
 
-test('la simulación con política valida límites, mora equivalente y tasas editadas',()=>{
+test('la simulación con política valida límites y mora respecto de la TEA general',()=>{
   const run=(i:CreditInput,mora:string,edits:SandboxEdits={})=>sandbox(i,delays,mora,edits,POLICY_LIMITS);
   assert.throws(()=>run({...input,amount:'900'},'0.35'),/1000 a 5000/);
   assert.throws(()=>run({...input,amount:'5100'},'0.35'),/1000 a 5000/);
   assert.throws(()=>run({...input,amount:'3050'},'0.35'),/múltiplo/);
   assert.throws(()=>run({...input,months:6,grace:'SSSSSSSSSSSS'},'0.35'),/1 y 5/);
   assert.throws(()=>run(input,'0.19'),/mora.*igual o mayor/i);
-  assert.throws(()=>run(input,'0.2',{1:{tea:'0.23'}}),/mora.*igual o mayor/i);
-  assert.throws(()=>run(input,'0.35',{1:{tea:'0.26'}}),/15 % y 25 %/);
+  assert.throws(()=>run({...input,tea:'0.23'},'0.2'),/mora.*igual o mayor/i);
+  assert.throws(()=>run({...input,tea:'0.26'},'0.35'),/0.15 a 0.25/);
   assert.throws(()=>run(input,'0.35',{1:{grace:'T'}}),/gracia va al inicio/);
   assert.throws(()=>run(input,'0.35',{0:{paidDate:'2029-01-01'}}),/no puede superar 720/);
   assert.equal(run(input,'0.35',{0:{grace:'T'}}).rows[0].payment,'0.00');

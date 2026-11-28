@@ -11,7 +11,7 @@ export async function migrate(db:DB) {
   await db.query("SELECT pg_advisory_xact_lock(77152026)");
   const found=await db.query("SELECT to_regclass('schema_migrations') AS found");
   const applied=found.rows[0].found?(await db.query("SELECT version FROM schema_migrations")).rows.map(r=>r.version as number):[];
-  for(const [version,file] of [[1,"001_schema.sql"],[2,"002_autoservicio.sql"],[3,"003_enunciado.sql"],[4,"004_invitado.sql"],[5,"005_revision_final.sql"],[6,"006_cotizaciones_imagenes.sql"],[7,"007_precio_contado.sql"],[8,"008_precio_credito.sql"]] as const)
+  for(const [version,file] of [[1,"001_schema.sql"],[2,"002_autoservicio.sql"],[3,"003_enunciado.sql"],[4,"004_invitado.sql"],[5,"005_revision_final.sql"],[6,"006_cotizaciones_imagenes.sql"],[7,"007_precio_contado.sql"],[8,"008_precio_credito.sql"],[9,"009_tasas_efectivas.sql"]] as const)
     if(!applied.includes(version))await db.query(await readFile(fileURLToPath(new URL("../db/"+file,import.meta.url)),"utf8"));
 }
 export async function seed(db:DB) {

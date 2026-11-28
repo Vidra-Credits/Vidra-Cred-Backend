@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from "node:crypto";
 import {z} from "zod";
 import {pool,transaction,type DB} from "./db";
-import {D,money,simulate,statement,creditLine,lateFee,today,dateOnly,decimalInput,teaFromNominal,validateMoratoryRate,COMPOUNDING,POLICY,RuleError,type Compounding,type Credit,type Payment,type Schedule} from "./finance";
+import {D,money,simulate,statement,creditLine,lateFee,today,dateOnly,decimalInput,validateMoratoryRate,POLICY,RuleError,type Credit,type Payment,type Schedule} from "./finance";
 import {legalReference} from "./legal";
 import {type Actor,requireRole,requireStore,audit,hashPassword} from "./security";
 import {readProductImage,type ProductImage} from "./product-image";
@@ -27,7 +27,8 @@ export async function getQuote(db:DB,actor:Actor,input:QuoteInput,lock=false) {
   else requireRole(actor,["NEGOCIO","SISTEMA"]);
   requireStore(actor,input.storeId);
   dateOnly(input.purchaseDate);if(input.purchaseDate>today())throw new RuleError("La compra no puede ser posterior a hoy.","purchaseDate");
-  const client=await db.query("SELECT * FROM clients WHERE id=$1 AND store_id=$2 AND active",[input.clientId,input.storeId]);
+  const client=await db.query(`SELECT id,name,currency,approval,max_months,tea,mora_tea,cut_day,pay_day,credit_limit
+    FROM clients WHERE id=$1 AND store_id=$2 AND active`,[input.clientId,input.storeId]);
   const pack=await db.query("SELECT id,name,amount,cash_price,currency,sale_mode FROM packages WHERE id=$1 AND store_id=$2 AND active"+(lock?" FOR SHARE":""),[input.packageId,input.storeId]);
   const store=await db.query("SELECT * FROM stores WHERE id=$1 AND active"+(lock?" FOR SHARE":""),[input.storeId]);
   const c=client.rows[0],p=pack.rows[0],t=store.rows[0];
@@ -36,14 +37,11 @@ export async function getQuote(db:DB,actor:Actor,input:QuoteInput,lock=false) {
   if(c.currency!==p.currency)throw new RuleError("La moneda del cliente y del paquete debe coincidir.","packageId");
   if(input.months>c.max_months)throw new RuleError(`El plazo máximo del cliente es ${c.max_months} meses.`,"months");
   const mode=input.mode??"CUOTAS",rateSteps=input.rateSteps??[];
-  if(actor.role==="CLIENTE"&&rateSteps.length)throw new RuleError("Los cambios de tasa los define la tienda.","rateSteps");
+  if(rateSteps.length)throw new RuleError("La TEA debe ser uniforme en todo el crédito.","rateSteps");
   if(p.sale_mode!=="AMBOS"&&p.sale_mode!==mode)throw new RuleError(p.sale_mode==="UNICO"?"Este producto solo se vende a pago único en la fecha de pago.":"Este producto solo se vende en cuotas.","mode");
   // Corte y pago: los del cliente si los tiene pactados; si no, los de la tienda.
   const schedule=simulate({amount:p.amount,currency:p.currency,tea:c.tea,purchaseDate:input.purchaseDate,months:input.months,cutDay:c.cut_day??t.cut_day,payDay:c.pay_day??t.pay_day,grace:input.grace,mode,rateSteps,frequency:input.frequency??"MENSUAL",mora:c.mora_tea??"0.35"});
-  for(const row of schedule.rows) {
-    validateMoratoryRate(schedule.input.mora??POLICY.mora,row.tea??schedule.input.tea,
-      rateSteps.length?"rateSteps":"clientId");
-  }
+  validateMoratoryRate(schedule.input.mora??POLICY.mora,schedule.input.tea,"clientId");
   const credits=await loadCredits(db,input.storeId,c.id);
   const line=creditLine(c.credit_limit,credits,input.purchaseDate),lineNow=creditLine(c.credit_limit,credits,today());
   // A backdated purchase must fit both its original date and the financial balance at booking.
@@ -51,8 +49,7 @@ export async function getQuote(db:DB,actor:Actor,input:QuoteInput,lock=false) {
   if(new D(p.amount).gt(line.available)||new D(statement(proposed,today()).outstanding).gt(lineNow.available))throw new RuleError(`La compra excede la línea disponible (${c.currency==="PEN"?"S/":"US$"} ${new Intl.NumberFormat("es-PE",{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(D.min(line.available,lineNow.available).toFixed(2)))}).`,"packageId");
   const terms={
     price:{amount:String(p.amount),cash:String(p.cash_price),currency:schedule.input.currency},
-    rate:{tea:schedule.input.tea,kind:String(c.rate_kind),nominal:c.rate_input as string|null,compounding:c.compounding as string|null,
-      mora:schedule.input.mora, moraKind:String(c.mora_kind),moraNominal:c.mora_input as string|null,moraCompounding:c.mora_compounding as string|null},
+    rate:{tea:schedule.input.tea,mora:schedule.input.mora},
     calendar:{cutDay:schedule.input.cutDay,payDay:schedule.input.payDay},
     saleMode:String(p.sale_mode)
   };
@@ -111,7 +108,14 @@ export async function registerPayment(actor:Actor,raw:unknown) {
   });
 }
 const storeSchema=z.object({id:uuid.optional(),name:z.string().trim().min(2).max(120),business:z.string().trim().min(2).max(60),ruc:z.string().regex(/^\d{11}$/),cutDay:z.number().int().min(1).max(31),payDay:z.number().int().min(1).max(30),active:z.boolean(),adminEmail:z.email().max(120).optional(),adminName:z.string().min(2).max(120).optional(),adminPassword:z.string().min(10).max(128).optional()}).strict();
-const clientSchema=z.object({id:uuid.optional(),storeId:uuid,name:z.string().trim().min(2).max(150),document:z.string().regex(/^(\d{8}|\d{11})$/),phone:z.string().max(20),address:z.string().max(200),currency:z.enum(["PEN","USD"]),tea:z.string(),creditLimit:z.string(),maxMonths:z.number().int().min(1).max(5),active:z.boolean(),cutDay:z.number().int().min(1).max(31).nullable().optional(),payDay:z.number().int().min(1).max(30).nullable().optional(),rateKind:z.enum(["TEA","TNA"]).default("TEA"),rateInput:z.string().max(20).nullable().optional(),compounding:z.enum(Object.keys(COMPOUNDING) as [Compounding,...Compounding[]]).nullable().optional(),moraTea:z.string().optional(),moraKind:z.enum(["TEA","TNA"]).optional(),moraInput:z.string().nullable().optional(),moraCompounding:z.enum(Object.keys(COMPOUNDING) as [Compounding,...Compounding[]]).nullable().optional(),approval:z.enum(["PENDIENTE","APROBADO","RECHAZADO"]).optional(),approvalNote:z.string().max(300).optional(),portalEmail:z.email().max(120).optional(),portalPassword:z.string().min(10).max(128).optional()}).strict();
+const clientSchema=z.object({
+  id:uuid.optional(),storeId:uuid,name:z.string().trim().min(2).max(150),document:z.string().regex(/^(\d{8}|\d{11})$/),
+  phone:z.string().max(20),address:z.string().max(200),currency:z.enum(["PEN","USD"]),tea:z.string(),moraTea:z.string().optional(),
+  creditLimit:z.string(),maxMonths:z.number().int().min(1).max(5),active:z.boolean(),
+  cutDay:z.number().int().min(1).max(31).nullable().optional(),payDay:z.number().int().min(1).max(30).nullable().optional(),
+  approval:z.enum(["PENDIENTE","APROBADO","RECHAZADO"]).optional(),approvalNote:z.string().max(300).optional(),
+  portalEmail:z.email().max(120).optional(),portalPassword:z.string().min(10).max(128).optional()
+}).strict();
 const packageSchema=z.object({id:uuid.optional(),storeId:uuid,name:z.string().trim().min(2).max(120),detail:z.string().max(500),currency:z.enum(["PEN","USD"]),amount:z.string(),cashPrice:z.string(),brand:z.string().trim().max(80).default(""),supplier:z.string().trim().max(120).default(""),unit:z.string().trim().min(1,"Indique la unidad de medida.").max(30).default("Paquete"),saleMode:z.enum(["UNICO","CUOTAS","AMBOS"]).default("AMBOS"),image:z.string().regex(/^\/productos\/[A-Za-z0-9._-]+$/).max(200).nullable().optional(),removeImage:z.boolean().default(false),active:z.boolean()}).strict();
 export async function saveEntity(actor:Actor,kind:string,raw:unknown,file?:File,rawKey?:string|null) {
   requireRole(actor,kind==="stores"?["SISTEMA"]:["SISTEMA","NEGOCIO"]);
@@ -156,34 +160,24 @@ async function saveEntityInTransaction(db:DB,actor:Actor,kind:string,raw:unknown
     if(kind==="clients") {
       const v=clientSchema.parse(raw);requireStore(actor,v.storeId);
       decimalInput(v.tea,"tea","0.15","0.25");decimalInput(v.creditLimit,"creditLimit","1000","1000000");
-      // Tasa pactada nominal: la TEA que se guarda debe ser exactamente la equivalente, calculada aquí y no confiada al navegador.
-      let rateInput:string|null=null,compounding:string|null=null;
-      if(v.rateKind==="TNA") {
-        if(!v.rateInput||!v.compounding)throw new RuleError("Indique la tasa nominal y su capitalización.","tea");
-        decimalInput(v.rateInput,"tea","0","1");
-        if(!teaFromNominal(v.rateInput,v.compounding).toDecimalPlaces(12).eq(new D(v.tea).toDecimalPlaces(12)))throw new RuleError("La TEA no corresponde a la tasa nominal y capitalización indicadas.","tea");
-        rateInput=v.rateInput;compounding=v.compounding;
-      }
       const cutDay=v.cutDay??null,payDay=v.payDay??null;
       if((cutDay===null)!==(payDay===null))throw new RuleError("Indique el día de corte y el de pago del cliente, o deje ambos vacíos para usar los de la tienda.",cutDay===null?"cutDay":"payDay");
       if(!new D(v.creditLimit).eq(money(v.creditLimit)))throw new RuleError("Use como máximo dos decimales.","creditLimit");
       const id=v.id??randomUUID();
       if(v.id) {
-        const prior=await db.query("SELECT * FROM clients WHERE id=$1 AND store_id=$2 FOR UPDATE",[id,v.storeId]);if(!prior.rows[0])throw new RuleError("Cliente no disponible.","general",404);
+        const prior=await db.query("SELECT currency,mora_tea FROM clients WHERE id=$1 AND store_id=$2 FOR UPDATE",[id,v.storeId]);if(!prior.rows[0])throw new RuleError("Cliente no disponible.","general",404);
         if(v.moraTea===undefined)validateMoratoryRate(prior.rows[0].mora_tea??POLICY.mora,v.tea,"moraTea");
         if(v.approval==="RECHAZADO"&&!v.approvalNote?.trim())throw new RuleError("Indique el motivo del rechazo para el cliente.","approvalNote");
         if(prior.rows[0].currency!==v.currency&&(await db.query("SELECT 1 FROM credits WHERE client_id=$1 LIMIT 1",[id])).rowCount)throw new RuleError("Un cliente con créditos conserva su moneda.","currency");
-        await db.query("UPDATE clients SET name=$3,document=$4,phone=$5,address=$6,currency=$7,tea=$8,credit_limit=$9,max_months=$10,active=$11,approval=COALESCE($12,approval),approval_note=COALESCE($13,approval_note),cut_day=$14,pay_day=$15,rate_kind=$16,rate_input=$17,compounding=$18 WHERE id=$1 AND store_id=$2",[id,v.storeId,v.name,v.document,v.phone,v.address,v.currency,v.tea,v.creditLimit,v.maxMonths,v.active,v.approval??null,v.approvalNote??null,cutDay,payDay,v.rateKind,rateInput,compounding]);
-      } else await db.query("INSERT INTO clients(id,store_id,name,document,phone,address,currency,tea,credit_limit,max_months,active,cut_day,pay_day,rate_kind,rate_input,compounding) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",[id,v.storeId,v.name,v.document,v.phone,v.address,v.currency,v.tea,v.creditLimit,v.maxMonths,v.active,cutDay,payDay,v.rateKind,rateInput,compounding]);
+        await db.query(`UPDATE clients SET name=$3,document=$4,phone=$5,address=$6,currency=$7,tea=$8,credit_limit=$9,
+          max_months=$10,active=$11,approval=COALESCE($12,approval),approval_note=COALESCE($13,approval_note),cut_day=$14,pay_day=$15
+          WHERE id=$1 AND store_id=$2`,[id,v.storeId,v.name,v.document,v.phone,v.address,v.currency,v.tea,v.creditLimit,v.maxMonths,v.active,v.approval??null,v.approvalNote??null,cutDay,payDay]);
+      } else await db.query(`INSERT INTO clients(id,store_id,name,document,phone,address,currency,tea,credit_limit,max_months,active,cut_day,pay_day)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[id,v.storeId,v.name,v.document,v.phone,v.address,v.currency,v.tea,v.creditLimit,v.maxMonths,v.active,cutDay,payDay]);
       if(v.moraTea!==undefined){
-        const mora=decimalInput(v.moraTea,"moraTea","0","2"),kind=v.moraKind??"TEA";
-        if(kind==="TNA"){
-          if(!v.moraInput||!v.moraCompounding)throw new RuleError("Indique la TNA moratoria y su capitalización.","moraTea");
-          decimalInput(v.moraInput,"moraTea","0","2");
-          if(!teaFromNominal(v.moraInput,v.moraCompounding).toDecimalPlaces(12).eq(mora.toDecimalPlaces(12)))throw new RuleError("La mora efectiva no corresponde a la nominal pactada.","moraTea");
-        }
+        const mora=decimalInput(v.moraTea,"moraTea","0","2");
         validateMoratoryRate(mora,v.tea,"moraTea");
-        await db.query("UPDATE clients SET mora_tea=$2,mora_kind=$3,mora_input=$4,mora_compounding=$5 WHERE id=$1",[id,mora.toFixed(12),kind,kind==="TNA"?v.moraInput:null,kind==="TNA"?v.moraCompounding:null]);
+        await db.query("UPDATE clients SET mora_tea=$2 WHERE id=$1",[id,mora.toFixed(12)]);
       }
       if(v.portalEmail||v.portalPassword) {
         if(!v.portalEmail||!v.portalPassword)throw new RuleError("Complete correo y contraseña del portal.","portalEmail");
@@ -240,7 +234,9 @@ async function readWorkspace(db:DB,actor:Actor,requestedStore?:string) {
   const storeId=actor.role==="SISTEMA"?(stores.rows.find(s=>s.id===requestedStore&&s.active)??stores.rows.find(s=>s.active))?.id:actor.storeId;
   if(!storeId)return {actor,stores:stores.rows,storeId:null,clients:[],packages:[],credits:[],audit:[],requests:[]};
   const clientId=actor.role==="CLIENTE"?actor.clientId:null;
-  const clients=await db.query("SELECT * FROM clients WHERE store_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY name",[storeId,clientId]);
+  const clients=await db.query(`SELECT id,store_id,name,document,phone,address,currency,tea,mora_tea,credit_limit,max_months,active,
+      approval,approval_note,cut_day,pay_day
+      FROM clients WHERE store_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY name`,[storeId,clientId]);
   // xmin changes when a product is edited so the browser requests its replacement even on the same card.
   const packages=await db.query(`SELECT id,store_id,name,detail,currency,amount,active,brand,supplier,unit,cash_price,sale_mode,
       CASE WHEN image_mime IS NOT NULL THEN '/api/packages/'||id||'/image?v='||xmin::text ELSE image END AS image

@@ -1,12 +1,14 @@
 import type Decimal from "decimal.js";
-import {D, money, sum, simulate, lateFee, addDays, daysBetween, dateOnly, RuleError, periodsPerMonth, periodDays, POLICY_LIMITS, EXPLORE_LIMITS, MAX_DELAY_DAYS, validateMoratoryRate, type Limits, type CreditInput, type Grace, type ScenarioRow} from './finance';
+import {D, money, sum, simulate, lateFee, addDays, daysBetween, dateOnly, effectiveCompensatoryRate, RuleError, periodsPerMonth, POLICY_LIMITS, EXPLORE_LIMITS, MAX_DELAY_DAYS, validateMoratoryRate, type Limits, type CreditInput, type Grace, type ScenarioRow} from './finance';
 
 export type Driver = 'opening'|'interest'|'payment'|'principal'|'closing'|'total';
-export type CellEdit = {dueDate?:string; grace?:Grace; tea?:string; teq?:string; paidDate?:string; lateFee?:string; driver?:Driver; value?:string};
+export type CellEdit = {dueDate?:string; grace?:Grace; paidDate?:string; lateFee?:string; driver?:Driver; value?:string};
 export type SandboxEdits = Record<number,CellEdit>;
 type AnnuityTrace={row:number;opening:string;growth:string;factor:string};
 /** Each row's last edited financial value drives its dependent formulas. Rates and balances carry forward. */
 export function sandbox(input:CreditInput, delays:number[], moraTea:string, edits:SandboxEdits={}, limits?:Limits) {
+  if(input.rateSteps?.length||Object.values(edits).some(edit=>"tea" in edit||"teq" in edit))
+    throw new RuleError("Cambie la TEA general para recalcular todas las cuotas.","tea");
   edits=Object.fromEntries(Object.entries(edits).map(([k,v])=>[k,{...v}]));
   // An opening balance is the previous row's closing balance, never an independent constant.
   for(let k=1;k<(input.mode==='UNICO'?1:input.months*periodsPerMonth(input.frequency));k++)if(edits[k]?.driver==='opening'){
@@ -22,26 +24,13 @@ export function sandbox(input:CreditInput, delays:number[], moraTea:string, edit
     }
   }
   const value=(s:string)=>{if(!/^\d+(\.\d{1,12})?$/.test(s))throw new RuleError('Ingrese un número no negativo con hasta 12 decimales.');return new D(s);};
-  let balance=new D(schedule.initialBalance), previousPaid='', previousDue=input.mode==='UNICO'?input.purchaseDate:schedule.baseDate, carriedTea:string|undefined, dirty=false, dateShift=0, ordinary:Decimal|null=null, lastRate:Decimal|null=null;
+  const periodicRate=new D(schedule.teq);
+  let balance=new D(schedule.initialBalance), previousPaid='', previousDue=input.mode==='UNICO'?input.purchaseDate:schedule.baseDate, dirty=false, dateShift=0, ordinary:Decimal|null=null;
   const rows:ScenarioRow[]=[],calculations:{annuity:AnnuityTrace|null;edit:CellEdit}[]=[];
   let annuityTrace:AnnuityTrace|null=null;
   for(let k=0;k<schedule.rows.length;k++) {
-    const base=schedule.rows[k], edit=edits[k]??{}, count=schedule.rows.length-k;
-    if(edit.tea!==undefined)carriedTea=value(edit.tea).toString();
-    if(edit.teq!==undefined)carriedTea=value(edit.teq).plus(1).pow(360/periodDays(input.frequency)).minus(1).toString();
-    // A contracted rate step starts a new rate segment unless this row sets its own rate.
-    if(k>0&&base.tea!==schedule.rows[k-1].tea&&edit.tea===undefined&&edit.teq===undefined)carriedTea=undefined;
-    const tea=new D(carriedTea??base.tea??input.tea), q=tea.plus(1).pow(new D(periodDays(input.frequency)).div(360)).minus(1);
-    if(limits) {
-      const annual=tea.toDecimalPlaces(12);
-      if(annual.lt(limits.teaMin)||annual.gt(limits.teaMax)) {
-        throw new RuleError(`Cuota ${k+1}: la TEA debe estar entre ${new D(limits.teaMin).mul(100)} % y ${new D(limits.teaMax).mul(100)} %.`,"tea");
-      }
-      validateMoratoryRate(mora,annual,edit.tea!==undefined||edit.teq!==undefined?"tea":"mora");
-    } else if(tea.gt(10))throw new RuleError("La TEA por fila no debe superar 1000 %.");
-
-    if(edit.driver||edit.grace!==undefined||edit.tea!==undefined||edit.teq!==undefined){dirty=true;ordinary=null;}
-    if(lastRate&&!lastRate.eq(q))ordinary=null;lastRate=q;
+    const base=schedule.rows[k], edit=edits[k]??{};
+    if(edit.driver||edit.grace!==undefined){dirty=true;ordinary=null;}
     if(edit.dueDate)dateShift=daysBetween(base.dueDate,dateOnly(edit.dueDate));
     const grace=edit.grace??base.grace, dueDate=addDays(base.dueDate,dateShift);
     if(input.mode==='UNICO' ? dueDate<previousDue : dueDate<=previousDue)
@@ -56,9 +45,9 @@ export function sandbox(input:CreditInput, delays:number[], moraTea:string, edit
       schedule.initialInterest=money(balance.minus(input.amount));
     }
     const opening=money(balance);
-    let interest=edit.driver==='interest'?money(value(edit.value!)):money(balance.mul(q));
+    let interest=edit.driver==='interest'?money(value(edit.value!)):money(balance.mul(periodicRate));
     // Single-payment interest uses the purchase-to-payment interval.
-    if(input.mode==='UNICO'&&edit.driver!=='interest')interest=money(balance.mul(tea.plus(1).pow(new D(schedule.initialDays).div(360)).minus(1)));
+    if(input.mode==='UNICO'&&edit.driver!=='interest')interest=money(balance.mul(effectiveCompensatoryRate(input.tea,schedule.initialDays)));
     let payment='0.00', principal='0.00', capitalized='0.00', usedAnnuity:AnnuityTrace|null=null;
     const requested=delays[k]??0;
     if(!Number.isInteger(requested)||requested<0||requested>MAX_DELAY_DAYS)throw new RuleError(`El atraso debe ser un entero entre 0 y ${MAX_DELAY_DAYS}.`);
@@ -79,7 +68,7 @@ export function sandbox(input:CreditInput, delays:number[], moraTea:string, edit
         let growth=new D(1),payments=new D(0);
         for(let j=k;j<schedule.rows.length;j++){
           const futureGrace=edits[j]?.grace??schedule.rows[j].grace;
-          if(futureGrace!=="P"){growth=growth.mul(q.plus(1));payments=payments.mul(q.plus(1));}
+          if(futureGrace!=="P"){growth=growth.mul(periodicRate.plus(1));payments=payments.mul(periodicRate.plus(1));}
           if(futureGrace==="S")payments=payments.plus(1);
         }
         ordinary=payments.eq(0)?new D(0):new D(money(balance.mul(growth).div(payments)));
@@ -100,7 +89,7 @@ export function sandbox(input:CreditInput, delays:number[], moraTea:string, edit
     }
     const fee=grace==='T'?'0.00':edit.lateFee!==undefined?money(value(edit.lateFee)):lateFee(payment,dueDate,paidDate,mora.toString()).amount;
     if(edit.driver==='total'&&money(new D(payment).plus(fee))!==money(value(edit.value!)))throw new RuleError('Ese total no concilia al céntimo con la mora. Ajuste la cuota base o la mora.');
-    rows.push({...base,dueDate,grace,tea:tea.toFixed(12),teq:q.toFixed(30),opening,interest,payment,principal,closing:money(balance),capitalized,requestedDelay:grace==='T'?0:requested,paidDate:grace==='T'?null:paidDate,daysLate:grace==='T'?0:daysLate,lateFee:fee,total:money(new D(payment).plus(fee))});
+    rows.push({...base,dueDate,grace,opening,interest,payment,principal,closing:money(balance),capitalized,requestedDelay:grace==='T'?0:requested,paidDate:grace==='T'?null:paidDate,daysLate:grace==='T'?0:daysLate,lateFee:fee,total:money(new D(payment).plus(fee))});
     calculations.push({annuity:usedAnnuity,edit});
   }
   schedule.rows=rows;

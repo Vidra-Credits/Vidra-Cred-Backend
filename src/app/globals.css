@@ -250,7 +250,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .financial-table .financial-base { background: #e7f2f2; }
 .financial-table th:first-child { text-align: left; }
 .financial-table th:first-child small { display: block; font-size: .69rem; font-weight: 500; }
-.financial-table tbody tr:nth-child(even):not(.financial-base,.sheet-edited,.sheet-detail) { background: #f8fbfc; }
+.financial-table tbody tr:nth-child(even):not(.financial-base,.sheet-detail,[data-grace]) { background: #f8fbfc; }
 .financial-table .badge { font-size: inherit; }
 .financial-table tfoot { font-weight: 700; }
 .sheet-key { padding: .5rem .65rem; font-size: .8rem; }
@@ -278,7 +278,10 @@ body:has(dialog[open]) { overflow: hidden; }
   position: relative; z-index: 1; outline: 2px solid var(--focus); outline-offset: -2px; background: white;
 }
 .schedule-editable .cell input[aria-invalid=true], .schedule-editable select[aria-invalid=true] { background: #fff0ee; color: var(--danger); }
-.sheet-edited { background: #edf6f3; }
+.sheet-edited .sheet-row-button::after {
+  content: ""; display: inline-block; width: .3rem; height: .3rem; margin-inline-start: .2rem;
+  border-radius: 50%; background: currentColor; vertical-align: .13em;
+}
 .sheet-row-button {
   width: 100%; min-height: 32px; padding: .17rem .3rem;
   font: inherit; font-weight: 700; color: var(--teal-dark); background: transparent; border: 0;
@@ -303,9 +306,10 @@ body:has(dialog[open]) { overflow: hidden; }
   .financial-table td[data-label]::before {
     content: attr(data-label); display: block; color: var(--muted); font-size: .76rem;
   }
+  .schedule-editable :is(.financial-base,tfoot) td[data-empty] { display: none; }
   .schedule-editable td:has(input), .schedule-editable td:has(select) { padding: .35rem .4rem; }
   .schedule-editable input:is([type=text],[type=date]), .schedule-editable select {
-    min-height: 34px; border: 1px solid var(--line); background: white; text-align: left;
+    min-height: 34px; border: 1px solid var(--line); text-align: left;
   }
   .sheet-row-prefix { display: inline; }
   .sheet-row-button { width: auto; }
@@ -328,15 +332,34 @@ body:has(dialog[open]) { overflow: hidden; }
 .guide ol { padding-inline-start: 1.25rem; }
 .guide li { margin-block-end: .32rem; }
 
+.simulator-shell {
+  --grace-total: #cbe8df;
+  --grace-partial: #eaf6f1;
+}
 .simulator-shell > header { background: var(--ink-deep); color: #e4f1f3; }
-.simulator-main { padding-block-start: 1.05rem; }
-.simulator-main .page-title { margin-block-end: .85rem; }
-.simulator-card .card-head { padding-block: .65rem; }
-.simulator-settings { display: flex; flex-direction: column; gap: .4rem; padding: .5rem 1.15rem; }
-.settings-fields { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .65rem .9rem; }
-.settings-fields input[type=number], .settings-fields input[inputmode=decimal], .settings-fields select { min-height: 36px; padding-block: .32rem; }
-.simulator-settings .advanced { max-width: 100%; }
-.explore-toggle { display: flex; align-items: center; gap: .45rem; margin: 0 .7rem .7rem; font-size: .85rem; }
+.simulator-main { padding-block-start: .75rem; }
+.simulator-main .page-title { margin-block-end: .55rem; }
+.simulator-main .page-title h1 { font-size: clamp(1.65rem,3vw,2.1rem); }
+.simulator-card .card-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .35rem .85rem; padding: .48rem .9rem;
+}
+.simulator-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .65rem; }
+.simulator-summary p { margin: 0; font-size: .82rem; }
+.simulator-card .row-actions :is(.secondary,.text-button) { min-height: 34px; padding-block: .3rem; font-size: .84rem; }
+.simulator-settings { display: grid; gap: .36rem; padding: .55rem .9rem; }
+.settings-fields {
+  display: grid; align-items: start; gap: .5rem .65rem; max-width: 76rem;
+  grid-template-columns: minmax(7rem,1fr) minmax(8.75rem,1.05fr) minmax(7.75rem,.95fr)
+    minmax(9rem,1.1fr) repeat(3,minmax(5.25rem,.6fr)) minmax(7rem,.8fr);
+}
+.settings-fields .field { gap: .22rem; }
+.settings-fields .field > label { font-size: .8rem; }
+.settings-fields .field > :is(input,select) { min-height: 35px; padding: .25rem .45rem; }
+.simulator-settings .notice { padding: .4rem .55rem; font-size: .85rem; }
+.schedule-editable tr[data-grace="T"], .comparison-grid > [data-grace="T"] { background: var(--grace-total); }
+.schedule-editable tr[data-grace="P"], .comparison-grid > [data-grace="P"] { background: var(--grace-partial); }
+.schedule-editable tr[data-grace="S"], .comparison-grid > [data-grace="S"] { background: var(--paper); }
 .reference-status { font-size: .88rem; color: var(--danger); }
 .row-editor { background: #fbfdfd; padding: 1rem 1.15rem; display: flex; flex-direction: column; gap: .8rem; }
 .row-editor > button { align-self: flex-start; }
@@ -351,11 +374,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .comparison-grid > div + div { border-inline-start: 1px solid var(--line); }
 .comparison-grid small { margin-inline-start: .4rem; }
 
-@media (min-width: 980px) {
-  .simulator-settings:not(:has(.advanced[open])) {
-    display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .8rem;
-  }
-  .simulator-main .page-title { margin-block-end: .6rem; }
+@media (max-width: 66rem) {
+  .settings-fields { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }
 @media (max-width: 780px) {
   .session-name { display: none; }
@@ -366,7 +386,6 @@ body:has(dialog[open]) { overflow: hidden; }
   .record.account-record > div:first-child { grid-column: auto; }
   .record .row-actions { justify-self: start; }
   .record .right { text-align: left; }
-  .settings-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .comparison-grid { grid-template-columns: 1fr; }
   .comparison-grid > div + div { border-inline-start: 0; border-block-start: 1px solid var(--line); }
 }
@@ -380,6 +399,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .store-name { display: none; }
   .page-title { align-items: flex-start; }
   .page-actions { width: 100%; }
+  .settings-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .catalog-line { padding: .7rem .82rem; }
   .card-head, .record, .late-record, .card-body { padding-inline: .85rem; }
   .purchase-layout { grid-template-columns: minmax(0,1fr); }
@@ -389,6 +409,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .simulator-settings, .row-editor, .values, .full-schedule > summary { padding-inline: .82rem; }
 }
 @media (max-width: 370px) {
+  .simulator-main, .simulator-settings { padding-inline: .6rem; }
   .modal { width: calc(100% - 1rem); max-height: calc(100dvh - 1rem); }
   .modal-head,.modal-body { padding-inline: .7rem; }
   .form-grid, .image-field { grid-template-columns: 1fr; }

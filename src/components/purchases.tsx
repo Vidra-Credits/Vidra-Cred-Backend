@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {ArrowRight,Check,Eye,Plus,X} from "lucide-react";
+import {ArrowRight,Check,Eye} from "lucide-react";
 import {D,POLICY,creditLine,today,type SaleMode} from "@/lib/finance";
 import type {Quote} from "@/lib/service";
 import {QuoteSummary,Values} from "./credit-views";
@@ -101,35 +101,13 @@ function RequestModal({client,product,onClose,onDone}:{client:ClientRow;product:
   </Modal>;
 }
 
-type RateStep={from:number;tea:string};
-function RateSteps({steps,setSteps,months,defaultRate,error}:{steps:RateStep[];setSteps:(v:RateStep[])=>void;months:number;defaultRate:string;error:ApiError|null}) {
-  const options=Array.from({length:Math.max(0,months-1)},(_,i)=>i+2);
-  const available=options.filter(n=>!steps.some(r=>r.from===n));
-  function update(index:number,step:RateStep) {
-    setSteps(steps.map((r,i)=>index===i?step:r).sort((a,b)=>a.from-b.from));
-  }
-  return <div className="form-stack">
-    <div className="split"><div><h3>Cambios de tasa</h3><p>La cuota se recalcula desde la fecha en que entra en vigor la nueva TEA.</p></div>
-      <button type="button" className="secondary" disabled={!available.length||steps.length>=4} onClick={()=>setSteps([...steps,{from:available[0],tea:defaultRate}].sort((a,b)=>a.from-b.from))}><Plus size={15}/> Agregar tasa</button></div>
-    {steps.map((step,i)=><div className="rate-step" key={i}>
-      <Field label={`Desde cuota · cambio ${i+1}`} hint="Elija la primera cuota con la nueva TEA.">
-        <select value={step.from} onChange={e=>update(i,{...step,from:Number(e.target.value)})}>{options.filter(n=>n===step.from||available.includes(n)).map(n=><option key={n}>{n}</option>)}</select>
-      </Field>
-      <Field label={`Nueva TEA (%) · cambio ${i+1}`} hint="Entre 15 % y 25 %." error={error} name={i===0?"rateSteps":undefined}>
-        <input type="number" min={15} max={25} step="any" required value={step.tea} onChange={e=>update(i,{...step,tea:e.target.value})}/>
-      </Field>
-      <button type="button" className="icon-button" aria-label={`Quitar cambio ${i+1}`} onClick={()=>setSteps(steps.filter((_,j)=>j!==i))}><X size={17}/></button>
-    </div>)}
-  </div>;
-}
-
 export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(id:string)=>Promise<void>}) {
   const eligible=data.clients.filter(c=>c.active&&c.approval==="APROBADO");
   const [clientId,setClientId]=useState(eligible[0]?.id??""),client=eligible.find(c=>c.id===clientId);
   const products=data.packages.filter(p=>p.active&&p.currency===client?.currency);
   const [picked,setPicked]=useState(""),product=products.find(p=>p.id===picked)??(!picked?products[0]:undefined);
   const [mode,setMode]=useState<SaleMode>("CUOTAS"),[purchaseDate,setPurchaseDate]=useState(today);
-  const [months,setMonths]=useState(1),[grace,setGrace]=useState("S"),[steps,setSteps]=useState<RateStep[]>([]);
+  const [months,setMonths]=useState(1),[grace,setGrace]=useState("S");
   const [review,setReview]=useState<{quote:Quote;payload:Record<string,unknown>}|null>(null),[error,setError]=useState<ApiError|null>(null);
   const quote=review?.quote;
   const submission=useSubmission(),key=useReplayKey(),region=useErrorFocus(error,submission.busy);
@@ -138,7 +116,7 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
   const effective=product?.sale_mode==="UNICO"?"UNICO":product?.sale_mode==="CUOTAS"?"CUOTAS":mode,single=effective==="UNICO";
   const line=client?creditLine(client.credit_limit,data.credits.filter(c=>c.clientId===client.id),today()):null;
   function change(action:()=>void){action();setReview(null);setError(null);}
-  function term(n:number){setMonths(n);setGrace("S".repeat(n));setSteps([]);}
+  function term(n:number){setMonths(n);setGrace("S".repeat(n));}
   return <>
     <PageTitle title="Nueva venta"/>
     {!eligible.length?<section className="card"><Empty>Primero registre o apruebe a un cliente con línea de crédito.</Empty></section>:<div className={quote?"purchase-layout reviewed":"purchase-layout"}>
@@ -152,7 +130,7 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
               setError(null);
               try {
                 const payload={storeId:store.id,clientId,packageId:product?.id,purchaseDate,mode:effective,frequency:"MENSUAL",
-                  months:single?0:months,grace:single?"":grace,rateSteps:single?[]:steps.map(s=>({from:s.from,tea:new D(s.tea).div(100).toFixed(12)}))};
+                  months:single?0:months,grace:single?"":grace,rateSteps:[]};
                 if(!review){setReview({quote:await api<Quote>("simulate",payload),payload});return;}
                 const request={...review.payload,previewFingerprint:review.quote.fingerprint};
                 const result=await api<{id:string}>("credits",{...request,idempotencyKey:key(request)});
@@ -185,7 +163,6 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
                   <Field label="Gracia por cuota" hint={`${months} letras. T = total, P = parcial, S = sin gracia. Termine con al menos una S.`} error={error}>
                     <input name="grace" required maxLength={months} className="mono" value={grace} onChange={e=>change(()=>setGrace(e.target.value.toUpperCase()))}/>
                   </Field>
-                  <RateSteps steps={steps} setSteps={v=>change(()=>setSteps(v))} months={months} defaultRate={new D(client?.tea??".20").mul(100).toString()} error={error}/>
                 </div>
               </details>}
               <button className="primary full" disabled={!client||!product}><Eye size={17}/> {submission.busy?"Calculando…":"Ver cotización"}</button>

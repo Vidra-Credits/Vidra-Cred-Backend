@@ -8,6 +8,6 @@ const cases=credits.sort((a,b)=>a.id.localeCompare(b.id)).map(c=>({case:Number(c
 await mkdir("docs",{recursive:true});
 await writeFile("docs/casos-verificados.json",JSON.stringify({asOf:"2026-09-26",cases},null,2));
 const headers=["Caso","Cuota","Vencimiento","Gracia","Saldo inicial","Interés","Cuota pactada","Amortización","Saldo final","Pago real","Días atraso","Mora","Total pagado","Estado"];
-const rows=cases.flatMap(c=>[[c.case,0,c.schedule.baseDate,"—","","","","",c.schedule.initialBalance,"","","","","FILA_0"],...c.statement.rows.map(r=>[c.case,r.number,r.dueDate,r.grace,r.opening,r.interest,r.payment,r.principal,r.closing,r.paidDate??"",r.daysLate,r.lateFee,r.totalPaid,r.status])]);
+const rows=cases.flatMap(c=>c.statement.rows.map(r=>[c.case,r.number,r.dueDate,r.grace,r.opening,r.interest,r.payment,r.principal,r.closing,r.paidDate??"",r.daysLate,r.lateFee,r.totalPaid,r.status]));
 await writeFile("docs/casos-verificados.csv","\ufeff"+[headers,...rows].map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(";")).join("\r\n"));
 await pool.end();console.log("Casos exportados desde PostgreSQL al 26/09/2026.");

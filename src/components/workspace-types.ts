@@ -1,4 +1,4 @@
-import type {Compounding,Credit,Currency,Frequency} from "@/lib/finance";
+import type {Credit,Currency,Frequency} from "@/lib/finance";
 import type {Actor} from "@/lib/security";
 import type {QuoteSnapshot} from "@/lib/service";
 
@@ -8,8 +8,7 @@ export type ClientRow={
   id:string;store_id:string;name:string;document:string;phone:string;address:string;
   currency:Currency;tea:string;credit_limit:string;max_months:number;active:boolean;
   approval:Approval;approval_note:string;cut_day:number|null;pay_day:number|null;
-  rate_kind:"TEA"|"TNA";rate_input:string|null;compounding:Compounding|null;
-  mora_tea?:string;mora_kind?:"TEA"|"TNA";mora_input?:string|null;mora_compounding?:Compounding|null;
+  mora_tea:string;
 };
 export type ProductMode="UNICO"|"CUOTAS"|"AMBOS";
 export type PackageRow={
@@ -28,7 +27,3 @@ export type Go=(view:View,id?:string)=>void;
 export type Refresh=()=>Promise<unknown>;
 export type Notify=(message:string)=>void;
 export const saleModeLabels:Record<ProductMode,string>={CUOTAS:"Cuotas mensuales",UNICO:"Pago único",AMBOS:"Pago único o cuotas"};
-export const compoundingLabels:Record<Compounding,string>={
-  DIARIA:"Diaria (360)",QUINCENAL:"Quincenal (24)",MENSUAL:"Mensual (12)",BIMESTRAL:"Bimestral (6)",
-  TRIMESTRAL:"Trimestral (4)",SEMESTRAL:"Semestral (2)",ANUAL:"Anual (1)"
-};

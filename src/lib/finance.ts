@@ -8,6 +8,10 @@ export type Frequency = "MENSUAL" | "QUINCENAL";
 export const periodsPerMonth = (frequency?:Frequency) => frequency==="MENSUAL"?1:2;
 export const periodDays = (frequency?:Frequency) => frequency==="MENSUAL"?30:15;
 export const periodLabel = (frequency?:Frequency) => frequency==="MENSUAL"?"TEM":"TEQ";
+/** Redondeo en fracción decimal antes de aplicar la tasa al importe. */
+export function effectiveCompensatoryRate(tea: Decimal.Value, days: number) {
+  return new D(tea).plus(1).pow(new D(days).div(360)).minus(1).toDecimalPlaces(7);
+}
 export type Currency = "PEN" | "USD";
 export type Grace = "T" | "P" | "S";
 export class RuleError extends Error {
@@ -74,15 +78,16 @@ export function simulate(input: CreditInput, limits: Limits = POLICY_LIMITS): Sc
   const mode:SaleMode=input.mode??"CUOTAS";
   if(mode!=="CUOTAS"&&mode!=="UNICO") throw new RuleError("Elija pago único o en cuotas.","mode");
   if(input.frequency!==undefined&&!["MENSUAL","QUINCENAL"].includes(input.frequency))throw new RuleError("Frecuencia no válida.","frequency");
-  const quarter=(t:Decimal)=>t.plus(1).pow(new D(periodDays(input.frequency)).div(360)).minus(1);
+  const periodRate=(t:Decimal)=>effectiveCompensatoryRate(t,periodDays(input.frequency));
   const cal=calendar(input.purchaseDate,input.cutDay,input.payDay);
   if(input.frequency==="MENSUAL")cal.dueDays=[input.payDay];
   if(mode==="UNICO") {
     // Compra para pagar de una sola vez en la fecha de pago: interés por los días entre la compra y esa fecha.
     if(input.months!==0||(input.grace??"")!==""||(input.rateSteps?.length??0)>0) throw new RuleError("El pago único no lleva plazo, gracia ni cambio de tasa.","mode");
-    const interest=money(amount.mul(tea.plus(1).pow(new D(cal.initialDays).div(360))).minus(amount)),principal=money(amount),payment=money(new D(principal).plus(interest));
-    const row:Installment={number:1,dueDate:cal.baseDate,grace:"S",opening:principal,interest,payment,principal,closing:"0.00",capitalized:"0.00",tea:tea.toFixed(12),teq:quarter(tea).toFixed(30)};
-    return {input:{...input,frequency:input.frequency??"QUINCENAL",mode,months:0,grace:"",rateSteps:[],mora},...cal,initialBalance:principal,initialInterest:"0.00",teq:quarter(tea).toFixed(30),ordinaryPayment:payment,rows:[row],totals:{interest,cashInterest:interest,capitalized:"0.00",payments:payment,principal},policyVersion:POLICY.version};
+    const interest=money(amount.mul(effectiveCompensatoryRate(tea,cal.initialDays))),principal=money(amount),payment=money(new D(principal).plus(interest));
+    const teq=periodRate(tea).toFixed(7);
+    const row:Installment={number:1,dueDate:cal.baseDate,grace:"S",opening:principal,interest,payment,principal,closing:"0.00",capitalized:"0.00",tea:tea.toFixed(12),teq};
+    return {input:{...input,frequency:input.frequency??"QUINCENAL",mode,months:0,grace:"",rateSteps:[],mora},...cal,initialBalance:principal,initialInterest:"0.00",teq,ordinaryPayment:payment,rows:[row],totals:{interest,cashInterest:interest,capitalized:"0.00",payments:payment,principal},policyVersion:POLICY.version};
   }
   if(!Number.isInteger(input.months)||input.months<1||input.months>limits.maxMonths) throw new RuleError(`El plazo debe estar entre 1 y ${limits.maxMonths} meses.`,"months");
   const n=input.months*periodsPerMonth(input.frequency);
@@ -95,12 +100,12 @@ export function simulate(input: CreditInput, limits: Limits = POLICY_LIMITS): Sc
     decimalInput(st.tea,"rateSteps",limits.teaMin,limits.teaMax);
   });
   const teaAt=(k:number)=>steps.reduce<Decimal>((t,st)=>k+1>=st.from?new D(st.tea):t,tea);
-  const rate=quarter(tea);
-  const initialBalance=money(amount.mul(tea.plus(1).pow(new D(cal.initialDays).div(360))));
+  const rate=periodRate(tea);
+  const initialBalance=money(amount.mul(effectiveCompensatoryRate(tea,cal.initialDays).plus(1)));
   let balance=new D(initialBalance),ordinary=new D(0),first=new D(0),lastRate:Decimal|null=null;
   const dates=nextDueDates(cal.baseDate,cal.dueDays,n),rows:Installment[]=[];
   for(let k=0;k<n;k++) {
-    const rowTea=teaAt(k),rowRate=quarter(rowTea);
+    const rowTea=teaAt(k),rowRate=periodRate(rowTea);
     if(lastRate&&!rowRate.eq(lastRate)) ordinary=new D(0); // nuevo tramo: la cuota francesa se recalcula con la tasa vigente
     lastRate=rowRate;
     const grace=input.grace[k] as Grace,opening=money(balance),interest=money(balance.mul(rowRate));
@@ -112,10 +117,10 @@ export function simulate(input: CreditInput, limits: Limits = POLICY_LIMITS): Sc
       payment=k===n-1?money(balance.plus(interest)):money(ordinary);
       principal=money(new D(payment).minus(interest)); balance=balance.minus(principal);
     }
-    rows.push({number:k+1,dueDate:dates[k],grace,opening,interest,payment,principal,closing:money(balance),capitalized,tea:rowTea.toFixed(12),teq:rowRate.toFixed(30)});
+    rows.push({number:k+1,dueDate:dates[k],grace,opening,interest,payment,principal,closing:money(balance),capitalized,tea:rowTea.toFixed(12),teq:rowRate.toFixed(7)});
   }
   const initialInterest=money(new D(initialBalance).minus(amount));
-  return {input:{...input,frequency:input.frequency??"QUINCENAL",mode,rateSteps:steps,mora},...cal,initialBalance,initialInterest,teq:rate.toFixed(30),ordinaryPayment:money(first),rows,totals:{
+  return {input:{...input,frequency:input.frequency??"QUINCENAL",mode,rateSteps:steps,mora},...cal,initialBalance,initialInterest,teq:rate.toFixed(7),ordinaryPayment:money(first),rows,totals:{
     interest:sum([initialInterest,...rows.map(r=>r.interest)]),cashInterest:sum(rows.filter(r=>r.grace!=="T").map(r=>r.interest)),
     capitalized:sum([initialInterest,...rows.map(r=>r.capitalized)]),payments:sum(rows.map(r=>r.payment)),principal:sum(rows.map(r=>r.principal))
   },policyVersion:POLICY.version};
@@ -162,17 +167,6 @@ export function cutListing(credits:Credit[],cutDate:string,cutDay:number,asOf:st
 }
 
 /* ───────── Simulador de escenarios (sin base de datos) ───────── */
-/** Periodos de capitalización por año para convertir una tasa nominal (TNA) en efectiva. Año comercial de 360 días, mes de 30. */
-export const COMPOUNDING = { DIARIA: 360, QUINCENAL: 24, MENSUAL: 12, BIMESTRAL: 6, TRIMESTRAL: 4, SEMESTRAL: 2, ANUAL: 1 } as const;
-export type Compounding = keyof typeof COMPOUNDING;
-/** TEA = (1 + TNA/m)^m − 1, con m periodos de capitalización por año. */
-export function teaFromNominal(tna: Decimal.Value, compounding: Compounding) {
-  const m = COMPOUNDING[compounding];
-  if (!m) throw new RuleError("Seleccione una capitalización válida.", "compounding");
-  const j = new D(tna);
-  if (!j.isFinite() || j.lt(0)) throw new RuleError("La tasa nominal no puede ser negativa.", "tea");
-  return new D(1).plus(j.div(m)).pow(m).minus(1);
-}
 export function addDays(date: string, days: number) {
   return new Date(Date.parse(dateOnly(date) + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10);
 }

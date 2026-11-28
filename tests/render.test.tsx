@@ -46,8 +46,8 @@ test("las vistas con datos PostgreSQL presentan recorridos y valores financieros
     for(const label of ["Por cobrar en PEN","Por cobrar en USD","Intereses por mora"])
       assert.ok(html[8].includes(label),label);
     assert.doesNotMatch(html[10],/quincenal/i);
-    for(const label of ["11 días","2,011.17","691.02","2026-10-26","2026-11-26","2026-12-26","TEM","Comparación de gracia","Fórmulas de la cuota 1","Cuota total"])
+    for(const label of ["Monto (S/)","TEA compensatoria (%)","TEA moratoria (%)","Fecha de compra","Día de corte","Día de pago","12 meses","Ingrese el monto, las tasas y el calendario"])
       assert.ok(html[15].includes(label),label);
-    assert.ok(html[15].indexOf("Cronograma editable")<html[15].indexOf("Comparación de gracia"));
+    assert.doesNotMatch(html[15],/Caso de ejemplo|TNA|Modalidad|Moneda|Pago único|type="number"|type="checkbox"|<table\b/);
   } finally {await pool.end();}
 });

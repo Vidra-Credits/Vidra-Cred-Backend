@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import pg from "pg";
 import {IDS} from "../scripts/demo";
-import {sum,statement,creditLine,lateFee,cutListing,teaFromNominal,today,RuleError} from "../src/lib/finance";
+import {sum,statement,creditLine,lateFee,cutListing,today,RuleError} from "../src/lib/finance";
 // Each execution uses a separate database. The demo database is never cleared.
 const url=new URL(process.env.DATABASE_URL!),admin=new pg.Pool({connectionString:url.toString()});
 const dbName="vidracred_test_"+randomUUID().replaceAll("-","");
@@ -151,16 +151,15 @@ test("autoservicio: la solicitud falla si la línea no alcanza y el límite de p
 });
 
 const newClient=(over:Record<string,unknown>)=>({storeId:IDS.store,name:"Cliente de prueba",document:"20512345678",phone:"",address:"",currency:"PEN",tea:"0.20",creditLimit:"20000",maxMonths:5,active:true,...over});
-test("tasa pactada nominal: el servidor recalcula la TEA, la persiste y rechaza una TEA que no corresponde",async()=>{
-  const tea=teaFromNominal("0.18","MENSUAL").toFixed(12);
-  await assert.rejects(()=>saveEntity(business,"clients",newClient({tea:"0.2",rateKind:"TNA",rateInput:"0.18",compounding:"MENSUAL"})),/no corresponde/);
-  await assert.rejects(()=>saveEntity(business,"clients",newClient({tea,rateKind:"TNA"})),/capitalización/);
-  const {id}=await saveEntity(business,"clients",newClient({tea,rateKind:"TNA",rateInput:"0.18",compounding:"MENSUAL"}));
+test("el servidor guarda las tasas efectivas pactadas con su precisión y valida el rango",async()=>{
+  const tea="0.195618123456",moraTea="0.293412654321";
+  await assert.rejects(()=>saveEntity(business,"clients",newClient({tea:"0.26"})),/Valor permitido/);
+  const {id}=await saveEntity(business,"clients",newClient({tea,moraTea}));
   const row=(await bootstrap(business)).clients.find(c=>c.id===id)!;
-  assert.equal(row.rate_kind,"TNA");assert.equal(Number(row.rate_input),0.18);assert.equal(row.compounding,"MENSUAL");assert.equal(Number(row.tea).toFixed(6),"0.195618");
-  // Al volver a TEA la tasa nominal pactada deja de existir.
+  assert.equal(row.tea,tea);assert.equal(row.mora_tea,moraTea);
   await saveEntity(business,"clients",newClient({id,tea:"0.2"}));
-  const back=(await bootstrap(business)).clients.find(c=>c.id===id)!;assert.equal(back.rate_kind,"TEA");assert.equal(back.rate_input,null);assert.equal(back.compounding,null);
+  const updated=(await bootstrap(business)).clients.find(c=>c.id===id)!;
+  assert.equal(updated.tea,"0.200000000000");assert.equal(updated.mora_tea,moraTea);
 });
 test("corte y pago por cliente: usa los pactados, hereda los de la tienda si faltan y exige ambos",async()=>{
   await assert.rejects(()=>saveEntity(business,"clients",newClient({document:"20512345679",cutDay:10})),/corte y el de pago/);
@@ -178,33 +177,23 @@ test("corte y pago por cliente: usa los pactados, hereda los de la tienda si fal
   assert.ok(diez.rows.length>0&&diez.rows.every(r=>r.clientId===mine.id));
   assert.ok(veinticinco.rows.length>0&&veinticinco.rows.every(r=>r.clientId!==mine.id));
 });
-test("tasa por tramos en un crédito real: se recalcula, se guarda, es idempotente y el cliente no puede enviarla",async()=>{
-  const {id:clientId}=await saveEntity(business,"clients",newClient({document:"20512345682",name:"Tramos SAC"}));
+test("la venta exige una TEA uniforme y registra el cronograma recalculado",async()=>{
+  const client=newClient({document:"20512345682",name:"TEA uniforme SAC"});
+  const {id:clientId}=await saveEntity(business,"clients",client);
   const base={storeId:IDS.store,clientId,packageId:IDS.frascos,purchaseDate:"2026-07-08",months:3,grace:"SSS"};
-  const plain=await getQuote(pool,business,base),steps=[{from:2,tea:"0.16"}];
-  const q=await getQuote(pool,business,{...base,rateSteps:steps});
-  assert.equal(q.schedule.rows.at(-1)!.closing,"0.00");assert.equal(q.schedule.rows[1].tea,"0.160000000000");assert.equal(q.schedule.rows[0].tea,"0.200000000000");
-  assert.equal(q.schedule.rows[0].payment,plain.schedule.rows[0].payment);
-  assert.ok(Number(q.schedule.totals.interest)<Number(plain.schedule.totals.interest));
-  assert.notEqual(q.fingerprint,plain.fingerprint);
-  await assert.rejects(()=>getQuote(pool,business,{...base,rateSteps:[{from:4,tea:"0.30"}]}),RuleError);
-  await assert.rejects(()=>getQuote(pool,business,{...base,rateSteps:[{from:1,tea:"0.2"}]}),/cuota 2/);
-  const key=randomUUID(),reg={...base,rateSteps:steps,idempotencyKey:key,previewFingerprint:q.fingerprint};
-  const first=await registerCredit(business,reg);assert.equal(first.replayed,false);
+  const before=await getQuote(pool,business,base);
+  await assert.rejects(()=>getQuote(pool,business,{...base,rateSteps:[{from:2,tea:"0.18"}]}),/TEA debe ser uniforme/);
+  await saveEntity(business,"clients",{...client,id:clientId,tea:"0.18"});
+  const quote=await getQuote(pool,business,base);
+  assert.notEqual(quote.fingerprint,before.fingerprint);
+  const key=randomUUID(),reg={...base,previewFingerprint:quote.fingerprint,idempotencyKey:key};
+  const first=await registerCredit(business,reg);
+  assert.equal(first.replayed,false);
   assert.equal((await registerCredit(business,reg)).replayed,true);
-  await assert.rejects(()=>registerCredit(business,{...reg,rateSteps:[{from:5,tea:"0.16"}]}),/otra solicitud/);
-  await assert.rejects(()=>registerCredit(business,{...reg,rateSteps:[]}),/otra solicitud/);
-  const saved=(await pool.query("SELECT rate_steps,mode,months FROM credits WHERE id=$1",[first.id])).rows[0];
-  assert.deepEqual(saved.rate_steps,steps);assert.equal(saved.mode,"CUOTAS");assert.equal(saved.months,3);
-  const teas=(await pool.query("SELECT number,tea FROM installments WHERE credit_id=$1 ORDER BY number",[first.id])).rows.map(r=>Number(r.tea));
-  assert.deepEqual(teas,[0.2,0.16,0.16]);
+  const teas=(await pool.query("SELECT tea FROM installments WHERE credit_id=$1 ORDER BY number",[first.id])).rows.map(row=>Number(row.tea));
+  assert.deepEqual(teas,[0.18,0.18,0.18]);
   const credit=(await loadCredits(pool,IDS.store,clientId))[0];
-  assert.deepEqual(credit.schedule.input.rateSteps,steps);
-  const r1=credit.schedule.rows[0];
-  await registerPayment(business,{creditId:first.id,installmentNumber:1,paidDate:r1.dueDate,total:r1.payment,reference:"TRAMOS-1",idempotencyKey:randomUUID()});
-  // La cotización del cliente en autoservicio nunca acepta tramos.
-  const ana=actorFromRow((await pool.query("SELECT * FROM users WHERE email='ana@correo.test'")).rows[0]);
-  await assert.rejects(()=>getQuote(pool,ana,{storeId:IDS.store,clientId:ana.clientId!,packageId:IDS.frascos,purchaseDate:"2026-10-01",months:3,grace:"SSSSSS",rateSteps:steps}),/define la tienda/);
+  assert.deepEqual(credit.schedule.rows,quote.schedule.rows);
 });
 test("producto completo y pago único: modalidad de venta, precio contado, interés por días y mora sobre la cuota única",async()=>{
   const pack={storeId:IDS.store,name:"Caja de vasos",detail:"Vasos de 10 oz",currency:"PEN",amount:"2000",active:true,brand:"Vidra Plastic",unit:"Caja"};
@@ -251,13 +240,11 @@ test("autoservicio con pago único: la solicitud respeta la modalidad y el créd
 });
 
 
-test("enunciado mensual: contrato persistido, cuota total y mora nominal pactada, sin alterar históricos",async()=>{
-  const below=teaFromNominal("0.12","MENSUAL").toFixed(12);
-  await assert.rejects(()=>saveEntity(business,"clients",newClient({document:"20512345901",
-    moraTea:below,moraKind:"TNA",moraInput:"0.12",moraCompounding:"MENSUAL"})),/igual o mayor/);
-  const mora=teaFromNominal("0.26","MENSUAL").toFixed(12);
-  await assert.rejects(()=>saveEntity(business,"clients",newClient({document:"20512345901",moraTea:"0.35",moraKind:"TNA",moraInput:"0.12",moraCompounding:"MENSUAL"})),/no corresponde/);
-  const person=await saveEntity(business,"clients",newClient({document:"20512345901",name:"Cliente mensual",cutDay:20,payDay:26,moraTea:mora,moraKind:"TNA",moraInput:"0.26",moraCompounding:"MENSUAL"}));
+test("el contrato mensual conserva la TEA moratoria pactada y el cálculo del pago",async()=>{
+  await assert.rejects(()=>saveEntity(business,"clients",newClient({document:"20512345901",moraTea:"0.12"})),/igual o mayor/);
+  await assert.rejects(()=>saveEntity(business,"clients",newClient({document:"20512345901",moraTea:"2.01"})),/Valor permitido/);
+  const mora="0.293333333333";
+  const person=await saveEntity(business,"clients",newClient({document:"20512345901",name:"Cliente mensual",cutDay:20,payDay:26,moraTea:mora}));
   const input={storeId:IDS.store,clientId:person.id,packageId:IDS.goteros,purchaseDate:"2026-06-15",months:3,grace:"SSS",frequency:"MENSUAL" as const};
   const q=await getQuote(pool,business,input);
   assert.deepEqual(q.schedule.rows.map(r=>r.dueDate),["2026-07-26","2026-08-26","2026-09-26"]);
@@ -267,7 +254,7 @@ test("enunciado mensual: contrato persistido, cuota total y mora nominal pactada
   await assert.rejects(()=>registerCredit(business,{...input,frequency:"QUINCENAL",grace:"SSSSSS",idempotencyKey:key,previewFingerprint:q.fingerprint}),/clave ya/);
   const row=q.schedule.rows[0],fee=lateFee(row.payment,row.dueDate,"2026-08-05",mora);
   await registerPayment(business,{creditId:saved.id,installmentNumber:1,paidDate:"2026-08-05",total:sum([row.payment,fee.amount]),reference:"Mensual pactado",idempotencyKey:randomUUID()});
-  await saveEntity(business,"clients",newClient({id:person.id,document:"20512345901",moraTea:"0.35",moraKind:"TEA"}));
+  await saveEntity(business,"clients",newClient({id:person.id,document:"20512345901",moraTea:"0.35"}));
   const real=(await loadCredits(pool,IDS.store,person.id))[0];
   assert.equal(real.schedule.input.frequency,"MENSUAL");assert.equal(real.payments[0].lateFee,fee.amount);
   const statementRow=statement(real,"2026-08-05").rows[0];assert.equal(statementRow.totalPaid,sum([statementRow.payment,statementRow.lateFee]));

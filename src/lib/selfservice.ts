@@ -1,4 +1,5 @@
 import {randomUUID} from "node:crypto";
+import {isDeepStrictEqual} from "node:util";
 import {z} from "zod";
 import {pool,transaction,type DB} from "./db";
 import {today,RuleError} from "./finance";
@@ -108,7 +109,7 @@ export async function previewRequest(actor:Actor,id:string) {
 function changedTerms(before:QuoteSnapshot,after:QuoteSnapshot) {
   const {price,rate,calendar,saleMode}=before.terms, current=after.terms;
   if(price.amount!==current.price.amount||price.cash!==current.price.cash||price.currency!==current.price.currency)return "Cambió el precio o la moneda del producto.";
-  if(Object.keys(rate).some(key=>rate[key as keyof typeof rate]!==current.rate[key as keyof typeof rate]))return "Cambió la tasa pactada o su capitalización.";
+  if(rate.tea!==current.rate.tea||rate.mora!==current.rate.mora)return "Cambió la tasa pactada.";
   if(calendar.cutDay!==current.calendar.cutDay||calendar.payDay!==current.calendar.payDay)return "Cambió el calendario de corte y pago.";
   if(saleMode!==current.saleMode)return "Cambió la modalidad disponible del producto.";
   return "Cambió el cronograma de la cotización.";
@@ -142,9 +143,12 @@ export async function resolveRequest(actor:Actor,raw:unknown) {
       if(e instanceof RuleError)return reviewIssue(e.message);
       throw e;
     }
-    if(r.quote_fingerprint&&quote.fingerprint!==r.quote_fingerprint)
-      return reviewIssue(changedTerms(r.quote_snapshot!,quote));
-    if(!r.quote_fingerprint&&quote.fingerprint!==v.previewFingerprint)
+    const snapshot=r.quote_snapshot;
+    // Las solicitudes migradas conservan su huella original para que un reintento siga siendo idempotente.
+    if(snapshot&&quote.fingerprint!==r.quote_fingerprint&&
+      (!isDeepStrictEqual(snapshot.schedule,quote.schedule)||!isDeepStrictEqual(snapshot.terms,quote.terms)))
+      return reviewIssue(changedTerms(snapshot,quote));
+    if(!snapshot&&quote.fingerprint!==v.previewFingerprint)
       return reviewIssue("La solicitud anterior necesita una vista previa vigente para aprobarse.");
     const creditId=await insertCredit(db,actor,input,quote.schedule,r.quote_snapshot?.packageName??quote.packageName,randomUUID());
     await db.query("UPDATE purchase_requests SET status='APROBADA',credit_id=$2,note=$3,resolved_by=$4,resolved_at=now(),resolution_key=$5,review_issue=NULL WHERE id=$1",[r.id,creditId,v.note,actor.id,v.idempotencyKey??null]);

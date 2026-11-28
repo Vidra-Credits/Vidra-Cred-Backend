@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {simulate, money, sum, D, lateFee, type CreditInput} from '../src/lib/finance';
+import {simulate, money, sum, D, lateFee, EXPLORE_LIMITS, type CreditInput} from '../src/lib/finance';
 import {sandbox} from '../src/lib/sandbox';
 const monthly:CreditInput={amount:'2000',currency:'PEN',tea:'0.20',purchaseDate:'2026-09-15',months:3,cutDay:20,payDay:26,grace:'SSS',frequency:'MENSUAL'};
 test('ejemplo literal del enunciado: 11 días de gracia inicial, luego octubre, noviembre y diciembre',()=>{
@@ -42,17 +42,33 @@ test('dos escenarios mensuales: gracia total y parcial conservan identidades y s
     assert.equal(s.totals.totalPaid,sum([s.totals.installments,s.totals.lateFee]));
   }
 });
-test('sandbox mensual: tasa cero, cambio de tasa, gracia intermedia y edición inversa',()=>{
+test('sandbox mensual: tasa cero, gracia intermedia y edición inversa',()=>{
   const zero=sandbox({...monthly,tea:'0'},[0,0,0],'0');
   assert.equal(zero.totals.totalPaid,'2000.00');assert.equal(zero.rows.at(-1)!.closing,'0.00');
-  const raised=sandbox(monthly,[10,10,10],'0.35',{1:{tea:'0.4'}});
-  assert.equal(raised.rows[1].teq,new D(1.4).pow(new D(30).div(360)).minus(1).toFixed(30));
-  assert.equal(raised.rows.at(-1)!.closing,'0.00');
   const interspersed=sandbox({...monthly,months:5,grace:'SSSSS'},[], '0.35',{2:{grace:'T'}});
   assert.equal(interspersed.rows.at(-1)!.closing,'0.00');
   assert.equal(interspersed.rows[2].payment,'0.00');
   const inverse=sandbox(monthly,[10,10,10],'0.35',{1:{driver:'total',value:'750',lateFee:'5'}});
   assert.equal(inverse.rows[1].payment,'745.00');assert.equal(inverse.rows[1].total,'750.00');
+});
+test('se usan siete decimales de tasa efectiva en el interés inicial y en cada cuota',()=>{
+  for(const frequency of ['MENSUAL','QUINCENAL'] as const){
+    const days=frequency==='MENSUAL'?30:15;
+    const amount='1000000',tea='0.18';
+    const input={...monthly,amount,tea,frequency,grace:frequency==='MENSUAL'?'TSS':'TPSSSS'};
+    const rate=(Math.pow(1.18,days/360)-1).toFixed(7);
+    const initialRate=(Math.pow(1.18,11/360)-1).toFixed(7);
+    const result=sandbox(input,[],'0.35',{},EXPLORE_LIMITS);
+    assert.equal(result.schedule.initialInterest,money(new D(amount).mul(initialRate)));
+    assert.notEqual(result.rows[0].interest,money(Number(result.rows[0].opening)*(Math.pow(1.18,days/360)-1)));
+    assert.deepEqual(result.rows.map(row=>row.number),Array.from({length:input.grace.length},(_,i)=>i+1));
+    for(const row of result.rows){
+      assert.equal(row.tea,'0.180000000000');
+      assert.equal(row.teq,rate);
+      assert.equal(row.interest,money(new D(row.opening).mul(rate)));
+    }
+    assert.equal(result.rows.at(-1)!.closing,'0.00');
+  }
 });
 test('tasa moratoria pactada forma parte del cronograma y determina el recargo',()=>{
   const s=simulate({...monthly,mora:'0.12'});

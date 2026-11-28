@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-11-24",
+  "generatedAt": "2026-11-28",
   "currency": "PEN",
   "baseDays": 360,
   "periodDays": 30,
   "independent": {
-    "method": "Referencia independiente con Math.pow y redondeo monetario a céntimos.",
+    "method": "Referencia independiente con Math.pow, tasa compensatoria efectiva a siete decimales en fracción e importes a céntimos.",
     "M1": {
       "initialBalance": "2011.17",
-      "periodicRate": "0.015309470499731",
+      "periodicRate": "0.0153095",
       "payment": "691.02"
     },
     "M6": {
@@ -46,7 +46,7 @@
           "initialDays": 11,
           "initialBalance": "2011.17",
           "initialInterest": "11.17",
-          "teq": "0.015309470499731217055222731546",
+          "teq": "0.0153095",
           "ordinaryPayment": "691.02",
           "rows": [
             {
@@ -60,7 +60,7 @@
               "closing": "1350.94",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546",
+              "teq": "0.0153095",
               "requestedDelay": 0,
               "paidDate": "2026-10-26",
               "daysLate": 0,
@@ -78,7 +78,7 @@
               "closing": "680.60",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546",
+              "teq": "0.0153095",
               "requestedDelay": 10,
               "paidDate": "2026-12-06",
               "daysLate": 10,
@@ -96,7 +96,7 @@
               "closing": "0.00",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546",
+              "teq": "0.0153095",
               "requestedDelay": 0,
               "paidDate": "2026-12-26",
               "daysLate": 0,
@@ -125,7 +125,7 @@
             "closing": "1350.94",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 0,
             "paidDate": "2026-10-26",
             "daysLate": 0,
@@ -143,7 +143,7 @@
             "closing": "680.60",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 10,
             "paidDate": "2026-12-06",
             "daysLate": 10,
@@ -161,7 +161,7 @@
             "closing": "0.00",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 0,
             "paidDate": "2026-12-26",
             "daysLate": 0,
@@ -174,8 +174,8 @@
             "annuity": {
               "row": 1,
               "opening": "2011.17",
-              "growth": "1.046635139392",
-              "factor": "3.046162791386"
+              "growth": "1.046635230623",
+              "factor": "3.046162880790"
             },
             "edit": {}
           },
@@ -183,8 +183,8 @@
             "annuity": {
               "row": 1,
               "opening": "2011.17",
-              "growth": "1.046635139392",
-              "factor": "3.046162791386"
+              "growth": "1.046635230623",
+              "factor": "3.046162880790"
             },
             "edit": {}
           },
@@ -232,7 +232,7 @@
           "initialDays": 11,
           "initialBalance": "2011.17",
           "initialInterest": "11.17",
-          "teq": "0.015309470499731217055222731546",
+          "teq": "0.0153095",
           "ordinaryPayment": "1044.49",
           "rows": [
             {
@@ -246,7 +246,7 @@
               "closing": "2041.96",
               "capitalized": "30.79",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546"
+              "teq": "0.0153095"
             },
             {
               "number": 2,
@@ -259,7 +259,7 @@
               "closing": "1028.73",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546"
+              "teq": "0.0153095"
             },
             {
               "number": 3,
@@ -272,7 +272,7 @@
               "closing": "0.00",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546"
+              "teq": "0.0153095"
             }
           ],
           "totals": {
@@ -296,7 +296,7 @@
             "closing": "2041.96",
             "capitalized": "30.79",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 0,
             "paidDate": null,
             "daysLate": 0,
@@ -314,7 +314,7 @@
             "closing": "1028.73",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 10,
             "paidDate": "2026-12-06",
             "daysLate": 10,
@@ -332,7 +332,7 @@
             "closing": "0.00",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 0,
             "paidDate": "2026-12-26",
             "daysLate": 0,
@@ -379,7 +379,7 @@
           "initialDays": 11,
           "initialBalance": "2011.17",
           "initialInterest": "11.17",
-          "teq": "0.015309470499731217055222731546",
+          "teq": "0.0153095",
           "ordinaryPayment": "1028.74",
           "rows": [
             {
@@ -393,7 +393,7 @@
               "closing": "2011.17",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546"
+              "teq": "0.0153095"
             },
             {
               "number": 2,
@@ -406,7 +406,7 @@
               "closing": "1013.22",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546"
+              "teq": "0.0153095"
             },
             {
               "number": 3,
@@ -419,7 +419,7 @@
               "closing": "0.00",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546"
+              "teq": "0.0153095"
             }
           ],
           "totals": {
@@ -443,7 +443,7 @@
             "closing": "2011.17",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 0,
             "paidDate": "2026-10-26",
             "daysLate": 0,
@@ -461,7 +461,7 @@
             "closing": "1013.22",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 10,
             "paidDate": "2026-12-06",
             "daysLate": 10,
@@ -479,7 +479,7 @@
             "closing": "0.00",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 0,
             "paidDate": "2026-12-26",
             "daysLate": 0,
@@ -499,17 +499,15 @@
       }
     },
     {
-      "id": "M4",
-      "title": "Tasa nominal capitalizable mensualmente",
-      "purpose": "TNA 18 % con capitalización mensual se convierte a TEA.",
-      "tna": "0.18",
-      "compounding": "MENSUAL",
+      "id": "M5",
+      "title": "Recalcular con una TEA de 18 %",
+      "purpose": "La TEA de 18 % se aplica a todo el cronograma.",
       "result": {
         "schedule": {
           "input": {
             "amount": "2000",
             "currency": "PEN",
-            "tea": "0.195618171462",
+            "tea": "0.18",
             "purchaseDate": "2026-09-15",
             "months": 3,
             "cutDay": 20,
@@ -526,57 +524,57 @@
             26
           ],
           "initialDays": 11,
-          "initialBalance": "2010.95",
-          "initialInterest": "10.95",
-          "teq": "0.015000000000032878366225804340",
-          "ordinaryPayment": "690.53",
+          "initialBalance": "2010.14",
+          "initialInterest": "10.14",
+          "teq": "0.0138884",
+          "ordinaryPayment": "688.74",
           "rows": [
             {
               "number": 1,
               "dueDate": "2026-10-26",
               "grace": "S",
-              "opening": "2010.95",
-              "interest": "30.16",
-              "payment": "690.53",
-              "principal": "660.37",
-              "closing": "1350.58",
+              "opening": "2010.14",
+              "interest": "27.92",
+              "payment": "688.74",
+              "principal": "660.82",
+              "closing": "1349.32",
               "capitalized": "0.00",
-              "tea": "0.195618171462",
-              "teq": "0.015000000000032878366225804340"
+              "tea": "0.180000000000",
+              "teq": "0.0138884"
             },
             {
               "number": 2,
               "dueDate": "2026-11-26",
               "grace": "S",
-              "opening": "1350.58",
-              "interest": "20.26",
-              "payment": "690.53",
-              "principal": "670.27",
-              "closing": "680.31",
+              "opening": "1349.32",
+              "interest": "18.74",
+              "payment": "688.74",
+              "principal": "670.00",
+              "closing": "679.32",
               "capitalized": "0.00",
-              "tea": "0.195618171462",
-              "teq": "0.015000000000032878366225804340"
+              "tea": "0.180000000000",
+              "teq": "0.0138884"
             },
             {
               "number": 3,
               "dueDate": "2026-12-26",
               "grace": "S",
-              "opening": "680.31",
-              "interest": "10.20",
-              "payment": "690.51",
-              "principal": "680.31",
+              "opening": "679.32",
+              "interest": "9.43",
+              "payment": "688.75",
+              "principal": "679.32",
               "closing": "0.00",
               "capitalized": "0.00",
-              "tea": "0.195618171462",
-              "teq": "0.015000000000032878366225804340"
+              "tea": "0.180000000000",
+              "teq": "0.0138884"
             }
           ],
           "totals": {
-            "interest": "71.57",
-            "cashInterest": "60.62",
-            "capitalized": "10.95",
-            "payments": "2071.57",
-            "principal": "2010.95"
+            "interest": "66.23",
+            "cashInterest": "56.09",
+            "capitalized": "10.14",
+            "payments": "2066.23",
+            "principal": "2010.14"
           },
           "policyVersion": "VC-2026.1"
         },
@@ -585,217 +583,65 @@
             "number": 1,
             "dueDate": "2026-10-26",
             "grace": "S",
-            "opening": "2010.95",
-            "interest": "30.16",
-            "payment": "690.53",
-            "principal": "660.37",
-            "closing": "1350.58",
-            "capitalized": "0.00",
-            "tea": "0.195618171462",
-            "teq": "0.015000000000032878366225804340",
-            "requestedDelay": 0,
-            "paidDate": "2026-10-26",
-            "daysLate": 0,
-            "lateFee": "0.00",
-            "total": "690.53"
-          },
-          {
-            "number": 2,
-            "dueDate": "2026-11-26",
-            "grace": "S",
-            "opening": "1350.58",
-            "interest": "20.26",
-            "payment": "690.53",
-            "principal": "670.27",
-            "closing": "680.31",
-            "capitalized": "0.00",
-            "tea": "0.195618171462",
-            "teq": "0.015000000000032878366225804340",
-            "requestedDelay": 10,
-            "paidDate": "2026-12-06",
-            "daysLate": 10,
-            "lateFee": "5.78",
-            "total": "696.31"
-          },
-          {
-            "number": 3,
-            "dueDate": "2026-12-26",
-            "grace": "S",
-            "opening": "680.31",
-            "interest": "10.20",
-            "payment": "690.51",
-            "principal": "680.31",
-            "closing": "0.00",
-            "capitalized": "0.00",
-            "tea": "0.195618171462",
-            "teq": "0.015000000000032878366225804340",
-            "requestedDelay": 0,
-            "paidDate": "2026-12-26",
-            "daysLate": 0,
-            "lateFee": "0.00",
-            "total": "690.51"
-          }
-        ],
-        "moraTea": "0.350000000000",
-        "ted": "0.000833971429",
-        "totals": {
-          "installments": "2071.57",
-          "lateFee": "5.78",
-          "totalPaid": "2077.35",
-          "interest": "71.57",
-          "financialCost": "77.35"
-        }
-      }
-    },
-    {
-      "id": "M5",
-      "title": "Cambio de tasa durante el plazo",
-      "purpose": "TEA 20 % al inicio y 18 % desde la cuota 2. Se recalcula la cuota francesa sobre el saldo pendiente.",
-      "result": {
-        "schedule": {
-          "input": {
-            "amount": "2000",
-            "currency": "PEN",
-            "tea": "0.20",
-            "purchaseDate": "2026-09-15",
-            "months": 3,
-            "cutDay": 20,
-            "payDay": 26,
-            "grace": "SSS",
-            "frequency": "MENSUAL",
-            "rateSteps": [
-              {
-                "from": 2,
-                "tea": "0.18"
-              }
-            ],
-            "mode": "CUOTAS",
-            "mora": "0.35"
-          },
-          "cutDate": "2026-09-20",
-          "baseDate": "2026-09-26",
-          "dueDays": [
-            26
-          ],
-          "initialDays": 11,
-          "initialBalance": "2011.17",
-          "initialInterest": "11.17",
-          "teq": "0.015309470499731217055222731546",
-          "ordinaryPayment": "691.02",
-          "rows": [
-            {
-              "number": 1,
-              "dueDate": "2026-10-26",
-              "grace": "S",
-              "opening": "2011.17",
-              "interest": "30.79",
-              "payment": "691.02",
-              "principal": "660.23",
-              "closing": "1350.94",
-              "capitalized": "0.00",
-              "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546"
-            },
-            {
-              "number": 2,
-              "dueDate": "2026-11-26",
-              "grace": "S",
-              "opening": "1350.94",
-              "interest": "18.76",
-              "payment": "689.57",
-              "principal": "670.81",
-              "closing": "680.13",
-              "capitalized": "0.00",
-              "tea": "0.180000000000",
-              "teq": "0.013888430348410033338673230028"
-            },
-            {
-              "number": 3,
-              "dueDate": "2026-12-26",
-              "grace": "S",
-              "opening": "680.13",
-              "interest": "9.45",
-              "payment": "689.58",
-              "principal": "680.13",
-              "closing": "0.00",
-              "capitalized": "0.00",
-              "tea": "0.180000000000",
-              "teq": "0.013888430348410033338673230028"
-            }
-          ],
-          "totals": {
-            "interest": "70.17",
-            "cashInterest": "59.00",
-            "capitalized": "11.17",
-            "payments": "2070.17",
-            "principal": "2011.17"
-          },
-          "policyVersion": "VC-2026.1"
-        },
-        "rows": [
-          {
-            "number": 1,
-            "dueDate": "2026-10-26",
-            "grace": "S",
-            "opening": "2011.17",
-            "interest": "30.79",
-            "payment": "691.02",
-            "principal": "660.23",
-            "closing": "1350.94",
-            "capitalized": "0.00",
-            "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
-            "requestedDelay": 0,
-            "paidDate": "2026-10-26",
-            "daysLate": 0,
-            "lateFee": "0.00",
-            "total": "691.02"
-          },
-          {
-            "number": 2,
-            "dueDate": "2026-11-26",
-            "grace": "S",
-            "opening": "1350.94",
-            "interest": "18.76",
-            "payment": "689.57",
-            "principal": "670.81",
-            "closing": "680.13",
+            "opening": "2010.14",
+            "interest": "27.92",
+            "payment": "688.74",
+            "principal": "660.82",
+            "closing": "1349.32",
             "capitalized": "0.00",
             "tea": "0.180000000000",
-            "teq": "0.013888430348410033338673230028",
+            "teq": "0.0138884",
+            "requestedDelay": 0,
+            "paidDate": "2026-10-26",
+            "daysLate": 0,
+            "lateFee": "0.00",
+            "total": "688.74"
+          },
+          {
+            "number": 2,
+            "dueDate": "2026-11-26",
+            "grace": "S",
+            "opening": "1349.32",
+            "interest": "18.74",
+            "payment": "688.74",
+            "principal": "670.00",
+            "closing": "679.32",
+            "capitalized": "0.00",
+            "tea": "0.180000000000",
+            "teq": "0.0138884",
             "requestedDelay": 10,
             "paidDate": "2026-12-06",
             "daysLate": 10,
             "lateFee": "5.77",
-            "total": "695.34"
+            "total": "694.51"
           },
           {
             "number": 3,
             "dueDate": "2026-12-26",
             "grace": "S",
-            "opening": "680.13",
-            "interest": "9.45",
-            "payment": "689.58",
-            "principal": "680.13",
+            "opening": "679.32",
+            "interest": "9.43",
+            "payment": "688.75",
+            "principal": "679.32",
             "closing": "0.00",
             "capitalized": "0.00",
             "tea": "0.180000000000",
-            "teq": "0.013888430348410033338673230028",
+            "teq": "0.0138884",
             "requestedDelay": 0,
             "paidDate": "2026-12-26",
             "daysLate": 0,
             "lateFee": "0.00",
-            "total": "689.58"
+            "total": "688.75"
           }
         ],
         "moraTea": "0.350000000000",
         "ted": "0.000833971429",
         "totals": {
-          "installments": "2070.17",
+          "installments": "2066.23",
           "lateFee": "5.77",
-          "totalPaid": "2075.94",
-          "interest": "70.17",
-          "financialCost": "75.94"
+          "totalPaid": "2072.00",
+          "interest": "66.23",
+          "financialCost": "72.00"
         }
       }
     },
@@ -827,7 +673,7 @@
           "initialDays": 11,
           "initialBalance": "2000.00",
           "initialInterest": "0.00",
-          "teq": "0.015309470499731217055222731546",
+          "teq": "0.0153095",
           "ordinaryPayment": "2011.17",
           "rows": [
             {
@@ -841,7 +687,7 @@
               "closing": "0.00",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546",
+              "teq": "0.0153095",
               "requestedDelay": 10,
               "paidDate": "2026-10-06",
               "daysLate": 10,
@@ -870,7 +716,7 @@
             "closing": "0.00",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 10,
             "paidDate": "2026-10-06",
             "daysLate": 10,
@@ -928,7 +774,7 @@
           "initialDays": 11,
           "initialBalance": "2011.17",
           "initialInterest": "11.17",
-          "teq": "0.015309470499731217055222731546",
+          "teq": "0.0153095",
           "ordinaryPayment": "800.00",
           "rows": [
             {
@@ -942,7 +788,7 @@
               "closing": "1241.96",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546",
+              "teq": "0.0153095",
               "requestedDelay": 0,
               "paidDate": "2026-10-26",
               "daysLate": 0,
@@ -960,7 +806,7 @@
               "closing": "625.69",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546",
+              "teq": "0.0153095",
               "requestedDelay": 10,
               "paidDate": "2026-12-06",
               "daysLate": 10,
@@ -978,7 +824,7 @@
               "closing": "0.00",
               "capitalized": "0.00",
               "tea": "0.200000000000",
-              "teq": "0.015309470499731217055222731546",
+              "teq": "0.0153095",
               "requestedDelay": 0,
               "paidDate": "2026-12-26",
               "daysLate": 0,
@@ -1007,7 +853,7 @@
             "closing": "1241.96",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 0,
             "paidDate": "2026-10-26",
             "daysLate": 0,
@@ -1025,7 +871,7 @@
             "closing": "625.69",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 10,
             "paidDate": "2026-12-06",
             "daysLate": 10,
@@ -1043,7 +889,7 @@
             "closing": "0.00",
             "capitalized": "0.00",
             "tea": "0.200000000000",
-            "teq": "0.015309470499731217055222731546",
+            "teq": "0.0153095",
             "requestedDelay": 0,
             "paidDate": "2026-12-26",
             "daysLate": 0,
@@ -1063,8 +909,8 @@
             "annuity": {
               "row": 2,
               "opening": "1241.96",
-              "growth": "1.030853320886",
-              "factor": "2.015309470500"
+              "growth": "1.030853380790",
+              "factor": "2.015309500000"
             },
             "edit": {}
           },

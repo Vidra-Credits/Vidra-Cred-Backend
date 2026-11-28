@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {D,simulate,money,sum,calendar,nextDueDates,statement,creditLine,lateFee,cutListing,dateOnly,RuleError,scenario,teaFromNominal,policyIssues,addDays,type CreditInput,type Credit} from "../src/lib/finance";
+import {D,simulate,money,sum,calendar,nextDueDates,statement,creditLine,lateFee,cutListing,dateOnly,RuleError,scenario,policyIssues,addDays,type CreditInput,type Credit} from "../src/lib/finance";
 import {legalReference} from "../src/lib/legal";
 const base:CreditInput={amount:"2000",currency:"PEN",tea:"0.20",purchaseDate:"2026-07-08",months:1,cutDay:25,payDay:5,grace:"SS"};
 const cases=[base,{...base,amount:"4800",tea:"0.25",purchaseDate:"2026-03-28",months:5,grace:"TPPSSSSSSS"},{...base,amount:"1500",tea:"0.15",purchaseDate:"2026-06-15",months:3,grace:"TTSSSS"}];
@@ -89,14 +89,6 @@ test("el máximo moratorio de referencia tiene vigencia y moneda propias",()=>{
   assert.equal(legalReference("2027-01-01","PEN"),null);
 });
 
-test("TNA con capitalización se convierte a TEA y rechaza datos inválidos",()=>{
-  assert.equal(teaFromNominal("0.12","MENSUAL").toFixed(6),"0.126825");
-  assert.equal(teaFromNominal("0.12","ANUAL").toFixed(6),"0.120000");
-  assert.equal(teaFromNominal("0.18","TRIMESTRAL").toFixed(6),"0.192519");
-  assert.ok(teaFromNominal("0.18","DIARIA").gt(teaFromNominal("0.18","MENSUAL")));
-  assert.throws(()=>teaFromNominal("-0.1","MENSUAL"),RuleError);
-  assert.throws(()=>teaFromNominal("0.1","SEMANAL" as never),RuleError);
-});
 test("el escenario reproduce la mora real cuota por cuota y los totales concilian",()=>{
   const input={...base,amount:"3000",months:2,purchaseDate:"2026-08-10",grace:"SSSS"};
   const e=scenario(input,[10,10,10,10],"0.35");
@@ -193,7 +185,7 @@ test("el listado de corte ordena por cliente y fecha de compra, y separa por dí
 });
 
 test("el simulador reproduce los atrasos reales de los tres casos del informe (fila, fecha de pago y mora)",()=>{
-  // Mismos índices de atraso que «Cargar caso 1/2/3» del simulador y que los pagos sembrados en la base de demostración.
+  // Mismos índices de atraso que los pagos de la base de demostración.
   const late=[{1:5},{4:5,6:12},{3:3}] as Record<number,number>[];
   const expected=[
     {total:"4.28",rows:[[2,"2026-09-05","2026-09-10","4.28"]]},

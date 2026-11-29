@@ -38,14 +38,14 @@ La contraseña inicial de las cuentas ficticias es `Vidra2026!`. Se puede config
 
 1. Cliente. En el catálogo, cotice **Frascos de vidrio de 20 ml** a dos meses y envíe la solicitud.
 2. Tienda. Abra **Solicitudes**, revise el cronograma y apruebe. En la ventana de Cliente, abra **Mis solicitudes → Ver crédito** para mostrar el mismo contrato.
-3. Tienda. En **Créditos**, abra el caso histórico de cosmética (`VC-000002`). Con la última cuota pendiente, use el **15/10/2026** como fecha de pago del ejemplo. La cuota es **S/ 735.34**, la mora de 10 días es **S/ 6.16** y el total es **S/ 741.50**. Muestre el pago recibido y el corte mensual.
+3. Tienda. En **Créditos**, abra el caso histórico de cosmética (`VC-000002`). Con la última cuota pendiente, use el **15/10/2026** como fecha de pago del ejemplo. Todas sus cuotas que amortizan son de **S/ 718.22**; la mora de 10 días es **S/ 6.01** y el total es **S/ 724.23**. Muestre el pago recibido y el corte mensual.
 4. Sistema. Abra los catálogos de **Vidra Envases Demo** y **Bodega Aurora Demo**. Entre al **Simulador** desde la cabecera e ingrese el monto, las TEA y el calendario. Cuando aparezca el cronograma, edite las cuotas y use el botón **ƒ** para ver las fórmulas.
 
 Para una instalación vacía, use `SEED_DEMO=0` y configure `DEMO_PASSWORD` para el primer acceso de Sistema.
 
 ## Funcionamiento
 
-Las nuevas ventas en cuotas usan frecuencia mensual. Los contratos históricos conservan su frecuencia original. La tienda gestiona las condiciones de la compra con TEA compensatoria y moratoria, aprueba las solicitudes y registra el cobro de la primera cuota pendiente desde su vencimiento. La huella de la cotización impide aprobar una solicitud con condiciones distintas. El simulador calcula en soles y admite escenarios fuera de los límites de crédito de la tienda. Cada cuota muestra sus fórmulas.
+Las nuevas ventas en cuotas usan frecuencia mensual. Los contratos históricos conservan su frecuencia original. El cronograma empieza con el monto financiado: no se cobra interés entre la compra y el primer periodo. Las cuotas que amortizan son iguales y el céntimo de redondeo se ajusta en el interés de la última. La tienda gestiona las condiciones de la compra con TEA y TEA moratoria, aprueba las solicitudes y registra el cobro de la primera cuota pendiente desde su vencimiento. La huella de la cotización impide aprobar una solicitud con condiciones distintas. El simulador calcula en soles y admite escenarios fuera de los límites de crédito de la tienda. Cada cuota muestra sus fórmulas.
 
 ## Comprobar
 

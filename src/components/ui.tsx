@@ -56,7 +56,8 @@ export function useReplayKey() {
 const numberFormat=new Intl.NumberFormat("es-PE",{minimumFractionDigits:2,maximumFractionDigits:2});
 export const num=(value:string|number)=>numberFormat.format(Number(value));
 export const fmt=(value:string|number,currency:Currency="PEN")=>(currency==="PEN"?"S/ ":"US$ ")+num(value);
-export const rate=(value:string)=>new D(value).mul(100).toFixed(7)+" %";
+/** Tasa en porcentaje con hasta siete decimales y sin ceros sobrantes: TEA 20 %, TEM 1.53095 %. */
+export const rate=(value:string)=>new D(value).mul(100).toFixed(7).replace(/\.?0+$/,"")+" %";
 export const date=(value?:string|null)=>value?value.split("-").reverse().join("/"):"—";
 export const shortId=(id:string)=>"VC-"+id.slice(-6).toUpperCase();
 export const textValue=(form:FormData,key:string)=>String(form.get(key)??"");

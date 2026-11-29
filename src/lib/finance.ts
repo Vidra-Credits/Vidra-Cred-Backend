@@ -3,13 +3,13 @@ import Decimal from "decimal.js";
 export const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
 export const money = (v: Decimal.Value) => new D(v).toDecimalPlaces(2).toFixed(2);
 export const sum = (values: Decimal.Value[]) => money(values.reduce<Decimal>((a,v)=>a.plus(v),new D(0)));
-export const POLICY = { mora: "0.35", min: "1000", max: "5000", version: "VC-2026.1" } as const;
+export const POLICY = { mora: "0.35", min: "1000", max: "5000", version: "VC-2026.2" } as const;
 export type Frequency = "MENSUAL" | "QUINCENAL";
 export const periodsPerMonth = (frequency?:Frequency) => frequency==="MENSUAL"?1:2;
 export const periodDays = (frequency?:Frequency) => frequency==="MENSUAL"?30:15;
 export const periodLabel = (frequency?:Frequency) => frequency==="MENSUAL"?"TEM":"TEQ";
-/** Redondeo en fracción decimal antes de aplicar la tasa al importe. */
-export function effectiveCompensatoryRate(tea: Decimal.Value, days: number) {
+/** Tasa efectiva del periodo, redondeada a siete decimales en fracción antes de aplicarla al importe. */
+export function effectiveRate(tea: Decimal.Value, days: number) {
   return new D(tea).plus(1).pow(new D(days).div(360)).minus(1).toDecimalPlaces(7);
 }
 export type Currency = "PEN" | "USD";
@@ -31,13 +31,17 @@ export function validateCalendar(cutDay: number, payDay: number) {
   if(!Number.isInteger(cutDay)||cutDay<1||cutDay>31) throw new RuleError("El corte debe estar entre 1 y 31.","cutDay");
   if(!Number.isInteger(payDay)||payDay<1||payDay>30) throw new RuleError("El día de pago debe estar entre 1 y 30.","payDay");
 }
+/**
+ * La compra entra al corte siguiente (o al del mismo día). `baseDate` es la fecha de pago de ese corte:
+ * desde ahí corre el primer periodo y la cuota 1 vence un periodo después. Antes no se cobra interés.
+ */
 export function calendar(purchaseDate: string,cutDay: number,payDay: number) {
   dateOnly(purchaseDate); validateCalendar(cutDay,payDay);
   const p=new Date(purchaseDate+"T00:00:00Z"), y=p.getUTCFullYear(); let m=p.getUTCMonth();
   if(purchaseDate>monthDate(y,m,cutDay)) m++;
   const cutDate=monthDate(y,m,cutDay);
   const baseDate=monthDate(y,m+(payDay<=cutDay?1:0),payDay);
-  return {cutDate,baseDate,dueDays:[payDay,((payDay+14)%30)+1].sort((a,b)=>a-b),initialDays:daysBetween(purchaseDate,baseDate)};
+  return {cutDate,baseDate,dueDays:[payDay,((payDay+14)%30)+1].sort((a,b)=>a-b)};
 }
 export function nextDueDates(baseDate: string,dueDays: number[],n: number) {
   const b=new Date(dateOnly(baseDate)+"T00:00:00Z"), result: string[]=[];
@@ -55,74 +59,64 @@ export function decimalInput(value: unknown,field: string,min: string,max: strin
 }
 export function validateMoratoryRate(mora: Decimal.Value, tea: Decimal.Value, field="mora") {
   if(new D(mora).lt(tea)) {
-    throw new RuleError("La TEA moratoria debe ser igual o mayor que la TEA compensatoria.",field);
+    throw new RuleError("La TEA moratoria debe ser igual o mayor que la TEA.",field);
   }
 }
-/** Cambio de TEA durante el plazo: desde la cuota `from` (2..n) rige `tea`. */
-export type RateStep = { from: number; tea: string };
-export type SaleMode = "CUOTAS" | "UNICO";
-export type CreditInput = { amount: string; currency: Currency; tea: string; purchaseDate: string; months: number; cutDay: number; payDay: number; grace: string; mora?: string; rateSteps?: RateStep[]; mode?: SaleMode; frequency?:Frequency };
-/** `tea` y `teq` están en las filas de créditos nuevos; los cronogramas guardados antes de la tasa por tramos usan la del crédito. */
+export type CreditInput = { amount: string; currency: Currency; tea: string; purchaseDate: string; months: number; cutDay: number; payDay: number; grace: string; mora?: string; frequency?:Frequency };
 export type Installment = {number:number;dueDate:string;grace:Grace;opening:string;interest:string;payment:string;principal:string;closing:string;capitalized:string;tea?:string;teq?:string};
-export type Schedule = {input:CreditInput;cutDate:string;baseDate:string;dueDays:number[];initialDays:number;initialInterest:string;initialBalance:string;teq:string;ordinaryPayment:string;rows:Installment[];totals:{interest:string;cashInterest:string;capitalized:string;payments:string;principal:string};policyVersion:string};
+export type Schedule = {input:CreditInput;cutDate:string;baseDate:string;dueDays:number[];teq:string;ordinaryPayment:string;rows:Installment[];totals:{interest:string;cashInterest:string;capitalized:string;payments:string;principal:string};policyVersion:string};
 /** Rangos aceptados por el motor. Los créditos reales usan siempre POLICY_LIMITS; el simulador de escenarios puede explorar con EXPLORE_LIMITS. */
 export type Limits = { teaMin: string; teaMax: string; amountMin: string; amountMax: string; amountStep: string; maxMonths: number };
 export const POLICY_LIMITS: Limits = { teaMin: "0.15", teaMax: "0.25", amountMin: "1000", amountMax: "5000", amountStep: "100", maxMonths: 5 };
 export const EXPLORE_LIMITS: Limits = { teaMin: "0.01", teaMax: "1", amountMin: "100", amountMax: "1000000", amountStep: "1", maxMonths: 12 };
+/** Cuota francesa vencida sobre el saldo y los periodos que restan, redondeada al céntimo. */
+export function frenchPayment(balance: Decimal.Value, rate: Decimal.Value, periods: number) {
+  const b=new D(balance), i=new D(rate);
+  if(i.eq(0)) return new D(money(b.div(periods)));
+  const factor=i.plus(1).pow(periods);
+  return new D(money(b.mul(i).mul(factor).div(factor.minus(1))));
+}
+/**
+ * Última cuota: se cobra la misma cuota que las anteriores. El céntimo de redondeo acumulado se ajusta en su interés,
+ * de modo que el capital pagado sea el saldo pendiente y el cronograma cierre en 0.00.
+ * Sin interés que ajustar (tasa cero en el simulador) o si el ajuste lo dejara negativo, se cobra el saldo más el interés.
+ */
+export function closingInstallment(balance: Decimal.Value, interest: string, payment: string) {
+  const adjusted=new D(payment).minus(balance);
+  return adjusted.gte(0)&&new D(interest).gt(0)?{interest:money(adjusted),payment}:{interest,payment:money(new D(balance).plus(interest))};
+}
 export function simulate(input: CreditInput, limits: Limits = POLICY_LIMITS): Schedule {
   const amount=decimalInput(input.amount,"amount",limits.amountMin,limits.amountMax);
   if(!amount.mod(limits.amountStep).eq(0)) throw new RuleError(`El monto debe ser múltiplo de ${limits.amountStep}.`,"amount");
   const tea=decimalInput(input.tea,"tea",limits.teaMin,limits.teaMax);
   if(!["PEN","USD"].includes(input.currency)) throw new RuleError("Seleccione PEN o USD.","currency");
   const mora=decimalInput(input.mora??POLICY.mora,"mora","0","2").toString();
-  const mode:SaleMode=input.mode??"CUOTAS";
-  if(mode!=="CUOTAS"&&mode!=="UNICO") throw new RuleError("Elija pago único o en cuotas.","mode");
   if(input.frequency!==undefined&&!["MENSUAL","QUINCENAL"].includes(input.frequency))throw new RuleError("Frecuencia no válida.","frequency");
-  const periodRate=(t:Decimal)=>effectiveCompensatoryRate(t,periodDays(input.frequency));
   const cal=calendar(input.purchaseDate,input.cutDay,input.payDay);
   if(input.frequency==="MENSUAL")cal.dueDays=[input.payDay];
-  if(mode==="UNICO") {
-    // Compra para pagar de una sola vez en la fecha de pago: interés por los días entre la compra y esa fecha.
-    if(input.months!==0||(input.grace??"")!==""||(input.rateSteps?.length??0)>0) throw new RuleError("El pago único no lleva plazo, gracia ni cambio de tasa.","mode");
-    const interest=money(amount.mul(effectiveCompensatoryRate(tea,cal.initialDays))),principal=money(amount),payment=money(new D(principal).plus(interest));
-    const teq=periodRate(tea).toFixed(7);
-    const row:Installment={number:1,dueDate:cal.baseDate,grace:"S",opening:principal,interest,payment,principal,closing:"0.00",capitalized:"0.00",tea:tea.toFixed(12),teq};
-    return {input:{...input,frequency:input.frequency??"QUINCENAL",mode,months:0,grace:"",rateSteps:[],mora},...cal,initialBalance:principal,initialInterest:"0.00",teq,ordinaryPayment:payment,rows:[row],totals:{interest,cashInterest:interest,capitalized:"0.00",payments:payment,principal},policyVersion:POLICY.version};
-  }
   if(!Number.isInteger(input.months)||input.months<1||input.months>limits.maxMonths) throw new RuleError(`El plazo debe estar entre 1 y ${limits.maxMonths} meses.`,"months");
   const n=input.months*periodsPerMonth(input.frequency);
   if(typeof input.grace!=="string"||input.grace.length!==n||! /^(T|P)*S+$/.test(input.grace)) throw new RuleError(`Use ${n} letras T/P/S. La gracia va al inicio y debe quedar al menos una S.`,"grace");
-  const steps=(input.rateSteps??[]).map(st=>({from:st.from,tea:st.tea}));
-  if(steps.length>4) throw new RuleError("Se admiten hasta 4 cambios de tasa.","rateSteps");
-  steps.forEach((st,i)=>{
-    if(!Number.isInteger(st.from)||st.from<2||st.from>n) throw new RuleError(`El cambio de tasa debe empezar entre la cuota 2 y la ${n}.`,"rateSteps");
-    if(i>0&&st.from<=steps[i-1].from) throw new RuleError("Los cambios de tasa deben ir en orden creciente de cuota.","rateSteps");
-    decimalInput(st.tea,"rateSteps",limits.teaMin,limits.teaMax);
-  });
-  const teaAt=(k:number)=>steps.reduce<Decimal>((t,st)=>k+1>=st.from?new D(st.tea):t,tea);
-  const rate=periodRate(tea);
-  const initialBalance=money(amount.mul(effectiveCompensatoryRate(tea,cal.initialDays).plus(1)));
-  let balance=new D(initialBalance),ordinary=new D(0),first=new D(0),lastRate:Decimal|null=null;
+  const rate=effectiveRate(tea,periodDays(input.frequency)),teaText=tea.toFixed(12),teq=rate.toFixed(7);
+  // Sin interés entre la compra y el inicio del primer periodo: el saldo de la cuota 1 es el monto financiado.
+  let balance=new D(money(amount)),ordinary:Decimal|null=null;
   const dates=nextDueDates(cal.baseDate,cal.dueDays,n),rows:Installment[]=[];
   for(let k=0;k<n;k++) {
-    const rowTea=teaAt(k),rowRate=periodRate(rowTea);
-    if(lastRate&&!rowRate.eq(lastRate)) ordinary=new D(0); // nuevo tramo: la cuota francesa se recalcula con la tasa vigente
-    lastRate=rowRate;
-    const grace=input.grace[k] as Grace,opening=money(balance),interest=money(balance.mul(rowRate));
-    let payment="0.00",principal="0.00",capitalized="0.00";
+    const grace=input.grace[k] as Grace,opening=money(balance);
+    let interest=money(balance.mul(rate)),payment="0.00",principal="0.00",capitalized="0.00";
     if(grace==="T") { capitalized=interest; balance=balance.plus(interest); }
     else if(grace==="P") payment=interest;
     else {
-      if(ordinary.eq(0)) { const factor=rowRate.plus(1).pow(n-k); ordinary=new D(money(rowRate.eq(0)?balance.div(n-k):balance.mul(rowRate).mul(factor).div(factor.minus(1)))); if(first.eq(0)) first=ordinary; }
-      payment=k===n-1?money(balance.plus(interest)):money(ordinary);
+      ordinary??=frenchPayment(balance,rate,n-k);
+      payment=money(ordinary);
+      if(k===n-1) ({interest,payment}=closingInstallment(balance,interest,payment));
       principal=money(new D(payment).minus(interest)); balance=balance.minus(principal);
     }
-    rows.push({number:k+1,dueDate:dates[k],grace,opening,interest,payment,principal,closing:money(balance),capitalized,tea:rowTea.toFixed(12),teq:rowRate.toFixed(7)});
+    rows.push({number:k+1,dueDate:dates[k],grace,opening,interest,payment,principal,closing:money(balance),capitalized,tea:teaText,teq});
   }
-  const initialInterest=money(new D(initialBalance).minus(amount));
-  return {input:{...input,frequency:input.frequency??"QUINCENAL",mode,rateSteps:steps,mora},...cal,initialBalance,initialInterest,teq:rate.toFixed(7),ordinaryPayment:money(first),rows,totals:{
-    interest:sum([initialInterest,...rows.map(r=>r.interest)]),cashInterest:sum(rows.filter(r=>r.grace!=="T").map(r=>r.interest)),
-    capitalized:sum([initialInterest,...rows.map(r=>r.capitalized)]),payments:sum(rows.map(r=>r.payment)),principal:sum(rows.map(r=>r.principal))
+  return {input:{...input,frequency:input.frequency??"QUINCENAL",mora},...cal,teq,ordinaryPayment:money(ordinary!),rows,totals:{
+    interest:sum(rows.map(r=>r.interest)),cashInterest:sum(rows.filter(r=>r.grace!=="T").map(r=>r.interest)),
+    capitalized:sum(rows.map(r=>r.capitalized)),payments:sum(rows.map(r=>r.payment)),principal:sum(rows.map(r=>r.principal))
   },policyVersion:POLICY.version};
 }
 export function lateFee(amount: string,dueDate: string,paymentDate: string,rate: string=POLICY.mora) {
@@ -134,8 +128,8 @@ export type Credit = {id:string;clientId:string;storeId:string;clientName:string
 export function statement(credit: Credit,asOf: string) {
   dateOnly(asOf);
   const s=credit.schedule,active=s.input.purchaseDate<=asOf;
-  const payments=credit.payments.filter(p=>p.paidDate<=asOf),initial=active&&s.baseDate<=asOf?s.initialInterest:"0.00";
-  const capitalized=active?sum([initial,...s.rows.filter(r=>r.dueDate<=asOf).map(r=>r.capitalized)]):"0.00";
+  const payments=credit.payments.filter(p=>p.paidDate<=asOf);
+  const capitalized=active?sum(s.rows.filter(r=>r.dueDate<=asOf).map(r=>r.capitalized)):"0.00";
   const outstanding=active?money(D.max(0,new D(s.input.amount).plus(capitalized).minus(sum(payments.map(p=>p.principal))))):"0.00";
   const rows=s.rows.map(row=>{
     const p=payments.find(p=>p.installmentNumber===row.number);
@@ -170,18 +164,6 @@ export function cutListing(credits:Credit[],cutDate:string,cutDay:number,asOf:st
 export function addDays(date: string, days: number) {
   return new Date(Date.parse(dateOnly(date) + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10);
 }
-/** Avisos (no bloqueos) cuando un escenario sale de lo que el sistema aceptaría registrar con la política VC-2026.1. */
-export function policyIssues(input: Pick<CreditInput, "amount" | "tea" | "months" | "rateSteps">) {
-  const out: string[] = [], L = POLICY_LIMITS;
-  const amount = new D(input.amount), tea = new D(input.tea);
-  if (amount.lt(L.amountMin) || amount.gt(L.amountMax)) out.push(`El monto está fuera de ${L.amountMin}–${L.amountMax}: el sistema no lo registraría.`);
-  else if (!amount.mod(L.amountStep).eq(0)) out.push(`El monto no es múltiplo de ${L.amountStep}: el sistema no lo registraría.`);
-  if (tea.lt(L.teaMin) || tea.gt(L.teaMax)) out.push(`La TEA equivalente (${tea.mul(100).toDecimalPlaces(4).toString()} %) está fuera del rango pactable de ${new D(L.teaMin).mul(100)} % a ${new D(L.teaMax).mul(100)} %.`);
-  if (input.months > L.maxMonths) out.push(`El plazo supera los ${L.maxMonths} meses que admite la política.`);
-  (input.rateSteps ?? []).forEach(st => { const t = new D(st.tea); if (t.lt(L.teaMin) || t.gt(L.teaMax)) out.push(`La TEA del cambio desde la cuota ${st.from} (${t.mul(100).toDecimalPlaces(4).toString()} %) está fuera de ${new D(L.teaMin).mul(100)} %–${new D(L.teaMax).mul(100)} %.`); });
-  if ((input.rateSteps?.length ?? 0) > 4) out.push("La política admite hasta 4 cambios de tasa.");
-  return out;
-}
 export const MAX_DELAY_DAYS = 720;
 export type ScenarioRow = Installment & { requestedDelay: number; paidDate: string | null; daysLate: number; lateFee: string; total: string };
 /**
@@ -206,7 +188,7 @@ export function scenario(input: CreditInput, delays: number[], moraTea: string, 
   });
   const lateTotal = sum(rows.map(r => r.lateFee));
   return {
-    schedule, rows, moraTea: mora.toFixed(12), ted: mora.plus(1).pow(new D(1).div(360)).minus(1).toFixed(12),
+    schedule, rows, moraTea: mora.toFixed(12),
     totals: {
       installments: schedule.totals.payments, lateFee: lateTotal, totalPaid: sum(rows.map(r => r.total)),
       interest: schedule.totals.interest, financialCost: money(new D(schedule.totals.interest).plus(lateTotal))

@@ -19,19 +19,19 @@ before(async()=>{await transaction(async db=>{await migrate(db);await seed(db);}
   const r=await pool.query("SELECT * FROM users");business=actorFromRow(r.rows.find(u=>u.id===IDS.business));customer=actorFromRow(r.rows.find(u=>u.id===IDS.customer));other=actorFromRow(r.rows.find(u=>u.id===IDS.otherBusiness));});
 after(async()=>{await pool.end();await admin.query(`DROP DATABASE ${dbName}`);await admin.end();});
 const input={storeId:IDS.store,clientId:IDS.jemsa,packageId:IDS.frascos,purchaseDate:"2026-07-08",months:1,grace:"S"};
-const quoteInput=(actor:typeof customer,packageId=IDS.goteros,months=1,mode:"CUOTAS"|"UNICO"="CUOTAS")=>({
-  storeId:actor.storeId!,clientId:actor.clientId!,packageId,purchaseDate:today(),months,mode,grace:"S".repeat(months)
+const quoteInput=(actor:typeof customer,packageId=IDS.goteros,months=1)=>({
+  storeId:actor.storeId!,clientId:actor.clientId!,packageId,purchaseDate:today(),months,grace:"S".repeat(months)
 });
-const requestInput=(packageId=IDS.goteros,months=1,mode:"CUOTAS"|"UNICO"="CUOTAS")=>({
-  packageId,months,mode,grace:"S".repeat(months),idempotencyKey:randomUUID(),previewFingerprint:"0".repeat(64)
+const requestInput=(packageId=IDS.goteros,months=1)=>({
+  packageId,months,grace:"S".repeat(months),idempotencyKey:randomUUID(),previewFingerprint:"0".repeat(64)
 });
-async function quoted(actor:typeof customer,packageId=IDS.goteros,months=1,mode:"CUOTAS"|"UNICO"="CUOTAS") {
-  const quote=await getQuote(pool,actor,quoteInput(actor,packageId,months,mode));
-  return {...requestInput(packageId,months,mode),previewFingerprint:quote.fingerprint};
+async function quoted(actor:typeof customer,packageId=IDS.goteros,months=1) {
+  const quote=await getQuote(pool,actor,quoteInput(actor,packageId,months));
+  return {...requestInput(packageId,months),previewFingerprint:quote.fingerprint};
 }
 test("los datos semilla reproducen pagos y saldos del informe corregido",async()=>{
   const credits=await loadCredits(pool,IDS.store);assert.equal(credits.length,4);
-  const expected=[[IDS.case1,"2056.07","0.00"],[IDS.case2,"4515.16","728.53"],[IDS.case3,"1164.82","385.69"]];
+  const expected=[[IDS.case1,"2027.12","0.00"],[IDS.case2,"4410.06","711.58"],[IDS.case3,"1155.81","382.71"]];
   for(const [id,paid,saldo] of expected){const s=statement(credits.find(c=>c.id===id)!,"2026-09-26");assert.equal(s.paid,paid);assert.equal(s.outstanding,saldo);}
   await transaction(async db=>{await migrate(db);await seed(db);});assert.equal((await loadCredits(pool,IDS.store)).length,4);
 });
@@ -42,7 +42,7 @@ test("permisos de tienda y consulta exclusiva del cliente",async()=>{
   const otherData=await bootstrap(other);assert.ok(otherData.clients.every(c=>c.store_id===IDS.otherStore));assert.equal(otherData.credits.length,0);
   await assert.rejects(()=>getQuote(pool,other,input),(e:unknown)=>e instanceof RuleError&&e.status===404);
   await assert.rejects(()=>getQuote(pool,customer,input),(e:unknown)=>e instanceof RuleError&&e.status===404);
-  await assert.rejects(()=>registerPayment(customer,{creditId:IDS.case2,installmentNumber:10,paidDate:"2026-10-05",total:"735.34",reference:"No permitido",idempotencyKey:randomUUID()}));
+  await assert.rejects(()=>registerPayment(customer,{creditId:IDS.case2,installmentNumber:10,paidDate:"2026-10-05",total:"718.22",reference:"No permitido",idempotencyKey:randomUUID()}));
 });
 test("caso 4: la línea disponible es 1700 y rechaza un paquete de 2000",async()=>{
   const credits=await loadCredits(pool,IDS.store,IDS.valdivia);assert.equal(creditLine("4000",credits,"2026-09-26").available,"1700.00");
@@ -55,13 +55,14 @@ test("el servidor verifica plazo del cliente y coincidencia de monedas",async()=
 test("vista previa obligatoria, registro idempotente y dos compras simultáneas por la misma línea",async()=>{
   const q=await getQuote(pool,business,input);
   await assert.rejects(()=>registerCredit(business,{...input,idempotencyKey:randomUUID(),previewFingerprint:"0".repeat(64)}),/condiciones cambiaron/);
-  const one={...input,idempotencyKey:randomUUID(),previewFingerprint:q.fingerprint},two={...one,idempotencyKey:randomUUID()};
-  const results=await Promise.allSettled([registerCredit(business,one),registerCredit(business,two)]);
-  assert.equal(results.filter(r=>r.status==="fulfilled").length,1);assert.equal(results.filter(r=>r.status==="rejected").length,1);
-  const winner=results[0].status==="fulfilled"?one:two;
+  // Línea de 3 000 y compras de 1 500: de tres registros simultáneos solo caben dos.
+  const attempts=[0,1,2].map(()=>({...input,idempotencyKey:randomUUID(),previewFingerprint:q.fingerprint}));
+  const results=await Promise.allSettled(attempts.map(a=>registerCredit(business,a)));
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,2);assert.equal(results.filter(r=>r.status==="rejected").length,1);
+  const winner=attempts[results.findIndex(r=>r.status==="fulfilled")];
   const again=await registerCredit(business,winner);assert.equal(again.replayed,true);
-  const credits=await loadCredits(pool,IDS.store,IDS.jemsa);assert.equal(credits.length,1);
-  assert.ok(Number(creditLine("3000",credits,"2026-09-26").available)<1500);
+  const credits=await loadCredits(pool,IDS.store,IDS.jemsa);assert.equal(credits.length,2);
+  assert.equal(creditLine("3000",credits,"2026-09-26").available,"0.00");
 });
 test("un cambio posterior del cliente, tienda o paquete no modifica el crédito pactado",async()=>{
   const c=(await loadCredits(pool,IDS.store,IDS.jemsa))[0],original=JSON.stringify(c.schedule);
@@ -80,7 +81,7 @@ test("pagos: rechaza gracia, duplicados, pago incompleto y fechas inválidas; li
   const result=await registerPayment(business,p);assert.ok(result.id);assert.equal((await registerPayment(business,p)).replayed,true);
   await assert.rejects(()=>registerPayment(business,{...p,idempotencyKey:randomUUID()}),/ya fue pagada/);
   const fresh=(await loadCredits(pool,IDS.store)).find(c=>c.id===IDS.case2)!;
-  assert.equal(statement(fresh,"2026-10-09").outstanding,"728.53");assert.equal(statement(fresh,"2026-10-10").outstanding,"0.00");
+  assert.equal(statement(fresh,"2026-10-09").outstanding,"711.58");assert.equal(statement(fresh,"2026-10-10").outstanding,"0.00");
   assert.equal(creditLine("5000",[fresh],"2026-10-10").available,"5000.00");
   assert.ok((await pool.query("SELECT 1 FROM audit WHERE action='REGISTRAR_PAGO'")).rowCount);
 });
@@ -182,7 +183,6 @@ test("la venta exige una TEA uniforme y registra el cronograma recalculado",asyn
   const {id:clientId}=await saveEntity(business,"clients",client);
   const base={storeId:IDS.store,clientId,packageId:IDS.frascos,purchaseDate:"2026-07-08",months:3,grace:"SSS"};
   const before=await getQuote(pool,business,base);
-  await assert.rejects(()=>getQuote(pool,business,{...base,rateSteps:[{from:2,tea:"0.18"}]}),/TEA debe ser uniforme/);
   await saveEntity(business,"clients",{...client,id:clientId,tea:"0.18"});
   const quote=await getQuote(pool,business,base);
   assert.notEqual(quote.fingerprint,before.fingerprint);
@@ -194,49 +194,35 @@ test("la venta exige una TEA uniforme y registra el cronograma recalculado",asyn
   assert.deepEqual(teas,[0.18,0.18,0.18]);
   const credit=(await loadCredits(pool,IDS.store,clientId))[0];
   assert.deepEqual(credit.schedule.rows,quote.schedule.rows);
+  assert.equal(new Set(credit.schedule.rows.map(r=>r.payment)).size,1);
+  assert.equal(credit.schedule.rows[0].opening,credit.schedule.input.amount);
 });
-test("producto completo y pago único: modalidad de venta, precio contado, interés por días y mora sobre la cuota única",async()=>{
+test("producto completo: precio contado, unidad y marca; el crédito se guarda sin interés previo y con cuotas iguales",async()=>{
   const pack={storeId:IDS.store,name:"Caja de vasos",detail:"Vasos de 10 oz",currency:"PEN",amount:"2000",active:true,brand:"Vidra Plastic",unit:"Caja"};
   await assert.rejects(()=>saveEntity(business,"packages",{...pack,cashPrice:"2100"}),/debe ser menor/);
   await assert.rejects(()=>saveEntity(business,"packages",{...pack,cashPrice:"2000"}),/debe ser menor/);
   await assert.rejects(()=>saveEntity(business,"packages",{...pack,cashPrice:"1800",unit:""}),/unidad/);
-  const unico=await saveEntity(business,"packages",{...pack,cashPrice:"1800",saleMode:"UNICO"});
-  const cuotas=await saveEntity(business,"packages",{...pack,name:"Caja en cuotas",cashPrice:"1900",saleMode:"CUOTAS"});
-  const both=(await bootstrap(business)).packages;
-  const u=both.find(p=>p.id===unico.id)!;assert.equal(u.brand,"Vidra Plastic");assert.equal(u.unit,"Caja");assert.equal(u.cash_price,"1800.00");assert.equal(u.sale_mode,"UNICO");
-  assert.equal(both.find(p=>p.id===IDS.frascos)!.sale_mode,"AMBOS");assert.equal(both.find(p=>p.id===IDS.frascos)!.cash_price,"1600.00");
-  const {id:clientId}=await saveEntity(business,"clients",newClient({document:"20512345683",name:"Pago Único SAC"}));
-  const base={storeId:IDS.store,clientId,purchaseDate:"2026-07-08"};
-  await assert.rejects(()=>getQuote(pool,business,{...base,packageId:unico.id,months:1,grace:"SS"}),/solo se vende a pago único/);
-  await assert.rejects(()=>getQuote(pool,business,{...base,packageId:cuotas.id,months:0,grace:"",mode:"UNICO"}),/solo se vende en cuotas/);
-  await assert.rejects(()=>getQuote(pool,business,{...base,packageId:unico.id,months:0,grace:"",mode:"UNICO",rateSteps:[{from:2,tea:"0.2"}]}),RuleError);
-  const q=await getQuote(pool,business,{...base,packageId:unico.id,months:0,grace:"",mode:"UNICO"});
-  assert.equal(q.schedule.rows.length,1);assert.equal(q.schedule.rows[0].dueDate,"2026-08-05");assert.equal(q.schedule.rows[0].interest,"28.56");assert.equal(q.schedule.rows[0].payment,"2028.56");
-  const reg={...base,packageId:unico.id,months:0,grace:"",mode:"UNICO" as const,idempotencyKey:randomUUID(),previewFingerprint:q.fingerprint};
-  const {id}=await registerCredit(business,reg);assert.equal((await registerCredit(business,reg)).replayed,true);
-  await assert.rejects(()=>registerCredit(business,{...reg,mode:"CUOTAS" as const,months:1,grace:"SS"}),/otra solicitud|solo se vende a pago único/);
-  const row=(await pool.query("SELECT mode,months,initial_balance,initial_interest FROM credits WHERE id=$1",[id])).rows[0];
-  assert.equal(row.mode,"UNICO");assert.equal(row.months,0);assert.equal(row.initial_balance,"2000.00");assert.equal(row.initial_interest,"0.00");
-  assert.equal((await pool.query("SELECT count(*)::int n FROM installments WHERE credit_id=$1",[id])).rows[0].n,1);
-  const fee=lateFee("2028.56","2026-08-05","2026-08-15");assert.ok(Number(fee.amount)>0);
-  const total=sum(["2028.56",fee.amount]);
-  await assert.rejects(()=>registerPayment(business,{creditId:id,installmentNumber:1,paidDate:"2026-08-15",total:"2028.56",reference:"UNICO-0",idempotencyKey:randomUUID()}),/pago completo/);
-  await registerPayment(business,{creditId:id,installmentNumber:1,paidDate:"2026-08-15",total,reference:"UNICO-1",idempotencyKey:randomUUID()});
+  await assert.rejects(()=>saveEntity(business,"packages",{...pack,cashPrice:"1800",saleMode:"UNICO"}),/saleMode/);
+  const saved=await saveEntity(business,"packages",{...pack,cashPrice:"1800"});
+  const all=(await bootstrap(business)).packages;
+  const u=all.find(p=>p.id===saved.id)!;assert.equal(u.brand,"Vidra Plastic");assert.equal(u.unit,"Caja");assert.equal(u.cash_price,"1800.00");assert.ok(!("sale_mode" in u));
+  assert.equal(all.find(p=>p.id===IDS.frascos)!.cash_price,"1600.00");
+  const {id:clientId}=await saveEntity(business,"clients",newClient({document:"20512345683",name:"Cuotas Iguales SAC"}));
+  const base={storeId:IDS.store,clientId,packageId:saved.id,purchaseDate:"2026-07-08",months:3,grace:"SSS",frequency:"MENSUAL" as const};
+  const q=await getQuote(pool,business,base);
+  assert.deepEqual(q.schedule.rows.map(r=>r.payment),["687.18","687.18","687.18"]);
+  assert.deepEqual(q.schedule.rows.map(r=>r.interest),["30.62","20.57","10.35"]);
+  const {id}=await registerCredit(business,{...base,idempotencyKey:randomUUID(),previewFingerprint:q.fingerprint});
+  const columns=(await pool.query("SELECT column_name FROM information_schema.columns WHERE table_name='credits'")).rows.map(r=>r.column_name);
+  for(const gone of ["mode","rate_steps","initial_balance","initial_interest"])assert.ok(!columns.includes(gone),gone);
+  const rows=(await pool.query("SELECT opening,interest,payment FROM installments WHERE credit_id=$1 ORDER BY number",[id])).rows;
+  assert.deepEqual(rows.map(r=>[r.opening,r.interest,r.payment]),[["2000.00","30.62","687.18"],["1343.44","20.57","687.18"],["676.83","10.35","687.18"]]);
+  assert.equal(q.schedule.rows[0].dueDate,"2026-09-05");
+  const fee=lateFee("687.18","2026-09-05","2026-09-15");assert.ok(Number(fee.amount)>0);
+  await assert.rejects(()=>registerPayment(business,{creditId:id,installmentNumber:1,paidDate:"2026-09-15",total:"687.18",reference:"Cuota-0",idempotencyKey:randomUUID()}),/pago completo/);
+  await registerPayment(business,{creditId:id,installmentNumber:1,paidDate:"2026-09-15",total:sum(["687.18",fee.amount]),reference:"Cuota-1",idempotencyKey:randomUUID()});
   const credit=(await loadCredits(pool,IDS.store,clientId)).find(c=>c.id===id)!;
-  assert.equal(statement(credit,"2026-08-15").outstanding,"0.00");assert.equal(credit.payments[0].lateFee,fee.amount);assert.equal(credit.payments[0].total,total);
-});
-test("autoservicio con pago único: la solicitud respeta la modalidad y el crédito aprobado nace a pago único",async()=>{
-  const ana=actorFromRow((await pool.query("SELECT * FROM users WHERE email='ana@correo.test'")).rows[0]);
-  for(const r of (await bootstrap(ana)).requests.filter(r=>r.status==="PENDIENTE"))await cancelRequest(ana,{id:r.id});
-  const unico=(await bootstrap(business)).packages.find(p=>p.sale_mode==="UNICO")!;
-  await assert.rejects(()=>createRequest(ana,requestInput(unico.id)),/solo se vende a pago único/);
-  const req=await quoted(ana,unico.id,0,"UNICO");
-  const r=await createRequest(ana,req);assert.equal((await createRequest(ana,req)).replayed,true);
-  await assert.rejects(()=>createRequest(ana,{...req,mode:"CUOTAS" as const}),/otra solicitud/);
-  assert.equal((await bootstrap(ana)).requests.find(x=>x.id===r.id)!.mode,"UNICO");
-  const done=await resolveRequest(business,{id:r.id,action:"aprobar"});
-  const credit=(await loadCredits(pool,IDS.store,ana.clientId!)).find(c=>c.id===done.creditId)!;
-  assert.equal(credit.schedule.input.mode,"UNICO");assert.equal(credit.schedule.rows.length,1);
+  assert.equal(statement(credit,"2026-09-15").outstanding,"1343.44");assert.equal(credit.payments[0].lateFee,fee.amount);
 });
 
 
@@ -298,8 +284,8 @@ test("cotización: huella obligatoria, rechazo de cambios y reintentos de la mis
 
 test("solicitud anterior a la migración exige una vista previa y respeta su frecuencia",async()=>{
   const id=randomUUID();
-  await pool.query(`INSERT INTO purchase_requests(id,store_id,client_id,package_id,purchase_date,months,grace,mode,frequency,idempotency_key)
-    VALUES($1,$2,$3,$4,$5,1,'SS','CUOTAS','QUINCENAL',$6)`,
+  await pool.query(`INSERT INTO purchase_requests(id,store_id,client_id,package_id,purchase_date,months,grace,frequency,idempotency_key)
+    VALUES($1,$2,$3,$4,$5,1,'SS','QUINCENAL',$6)`,
     [id,IDS.store,IDS.carrillo,IDS.frascos,today(),randomUUID()]);
   await assert.rejects(()=>resolveRequest(business,{id,action:"aprobar"}),/vista previa vigente/);
   const q=await previewRequest(business,id);

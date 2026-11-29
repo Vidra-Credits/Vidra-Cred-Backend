@@ -16,7 +16,7 @@ export const registerSchema=z.object({
   phone:z.string().trim().max(20).default(""),email:z.email("Escriba un correo válido.").max(120),password:z.string().min(10,"La contraseña debe tener al menos 10 caracteres.").max(128),
   currency:z.enum(["PEN","USD"]),idempotencyKey:uuid.optional()
 }).strict();
-export const requestSchema=z.object({packageId:uuid,frequency:z.literal("MENSUAL").default("MENSUAL"),months:z.number().int(),grace:z.string().max(10),mode:z.enum(["CUOTAS","UNICO"]).default("CUOTAS"),previewFingerprint:fingerprintSchema,idempotencyKey:uuid}).strict();
+export const requestSchema=z.object({packageId:uuid,frequency:z.literal("MENSUAL").default("MENSUAL"),months:z.number().int(),grace:z.string().max(10),previewFingerprint:fingerprintSchema,idempotencyKey:uuid}).strict();
 export const resolveSchema=z.object({id:uuid,action:z.enum(["aprobar","rechazar"]),note:z.string().trim().max(300).default(""),previewFingerprint:fingerprintSchema.optional(),idempotencyKey:uuid.optional()}).strict();
 export const cancelSchema=z.object({id:uuid}).strict();
 
@@ -53,19 +53,19 @@ export async function createRequest(actor:Actor,raw:unknown) {
   const v=requestSchema.parse(raw);
   return transaction(async db=>{
     await db.query("SELECT id FROM clients WHERE id=$1 AND store_id=$2 FOR UPDATE",[actor.clientId,actor.storeId]);
-    const prior=await db.query("SELECT id,client_id,package_id,months,grace,mode,frequency,quote_fingerprint FROM purchase_requests WHERE idempotency_key=$1",[v.idempotencyKey]);
-    if(prior.rows[0]) {const p=prior.rows[0];if(p.client_id!==actor.clientId||p.package_id!==v.packageId||p.months!==v.months||p.grace!==v.grace||p.mode!==v.mode||p.frequency!==v.frequency||p.quote_fingerprint!==v.previewFingerprint)throw new RuleError("La clave ya se utilizó para otra solicitud.","general",409);return {id:p.id,replayed:true};}
+    const prior=await db.query("SELECT id,client_id,package_id,months,grace,frequency,quote_fingerprint FROM purchase_requests WHERE idempotency_key=$1",[v.idempotencyKey]);
+    if(prior.rows[0]) {const p=prior.rows[0];if(p.client_id!==actor.clientId||p.package_id!==v.packageId||p.months!==v.months||p.grace!==v.grace||p.frequency!==v.frequency||p.quote_fingerprint!==v.previewFingerprint)throw new RuleError("La clave ya se utilizó para otra solicitud.","general",409);return {id:p.id,replayed:true};}
     const pending=await db.query("SELECT count(*)::int n FROM purchase_requests WHERE client_id=$1 AND status='PENDIENTE'",[actor.clientId]);
     if(pending.rows[0].n>=MAX_PENDING_REQUESTS)throw new RuleError(`Ya tiene ${MAX_PENDING_REQUESTS} solicitudes en espera. Espere la respuesta de la tienda o cancele alguna.`,"general",409);
-    const input={storeId:actor.storeId!,clientId:actor.clientId!,packageId:v.packageId,purchaseDate:today(),months:v.months,grace:v.grace,mode:v.mode,frequency:v.frequency,rateSteps:[]};
+    const input={storeId:actor.storeId!,clientId:actor.clientId!,packageId:v.packageId,purchaseDate:today(),months:v.months,grace:v.grace,frequency:v.frequency};
     const quote=await getQuote(db,actor,input,true);
     if(quote.fingerprint!==v.previewFingerprint)throw new RuleError("Cambió la fecha o alguna condición de la compra. Vuelva a cotizar.","previewFingerprint",409);
     const snapshot:QuoteSnapshot={schedule:quote.schedule,terms:quote.terms,packageName:quote.packageName};
     const id=randomUUID();
-    await db.query(`INSERT INTO purchase_requests(id,store_id,client_id,package_id,purchase_date,months,grace,mode,idempotency_key,frequency,quote_fingerprint,quote_snapshot)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [id,input.storeId,input.clientId,input.packageId,input.purchaseDate,input.months,input.grace,input.mode,v.idempotencyKey,v.frequency,quote.fingerprint,JSON.stringify(snapshot)]);
-    await audit(db,actor,"SOLICITAR_COMPRA",id,{packageId:v.packageId,months:v.months,mode:v.mode},input.storeId);
+    await db.query(`INSERT INTO purchase_requests(id,store_id,client_id,package_id,purchase_date,months,grace,idempotency_key,frequency,quote_fingerprint,quote_snapshot)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [id,input.storeId,input.clientId,input.packageId,input.purchaseDate,input.months,input.grace,v.idempotencyKey,v.frequency,quote.fingerprint,JSON.stringify(snapshot)]);
+    await audit(db,actor,"SOLICITAR_COMPRA",id,{packageId:v.packageId,months:v.months},input.storeId);
     return {id,replayed:false};
   });
 }
@@ -86,7 +86,7 @@ export async function cancelRequest(actor:Actor,raw:unknown) {
 
 type StoredRequest={
   id:string;store_id:string;client_id:string;package_id:string;purchase_date:string;
-  months:number;grace:string;mode:"CUOTAS"|"UNICO";frequency:"MENSUAL"|"QUINCENAL";
+  months:number;grace:string;frequency:"MENSUAL"|"QUINCENAL";
   status:string;note:string;credit_id:string|null;resolved_by:string|null;resolution_key:string|null;
   quote_fingerprint:string|null;quote_snapshot:QuoteSnapshot|null;
 };
@@ -98,7 +98,7 @@ async function readRequest(db:DB,actor:Actor,id:string,lock=false) {
   return r;
 }
 function requestInput(r:StoredRequest):QuoteInput {
-  return {storeId:r.store_id,clientId:r.client_id,packageId:r.package_id,purchaseDate:r.purchase_date,months:r.months,grace:r.grace,mode:r.mode,frequency:r.frequency,rateSteps:[]};
+  return {storeId:r.store_id,clientId:r.client_id,packageId:r.package_id,purchaseDate:r.purchase_date,months:r.months,grace:r.grace,frequency:r.frequency};
 }
 export async function previewRequest(actor:Actor,id:string) {
   requireRole(actor,["NEGOCIO","SISTEMA"]);
@@ -107,11 +107,10 @@ export async function previewRequest(actor:Actor,id:string) {
   return getQuote(pool,actor,requestInput(r));
 }
 function changedTerms(before:QuoteSnapshot,after:QuoteSnapshot) {
-  const {price,rate,calendar,saleMode}=before.terms, current=after.terms;
+  const {price,rate,calendar}=before.terms, current=after.terms;
   if(price.amount!==current.price.amount||price.cash!==current.price.cash||price.currency!==current.price.currency)return "Cambió el precio o la moneda del producto.";
   if(rate.tea!==current.rate.tea||rate.mora!==current.rate.mora)return "Cambió la tasa pactada.";
   if(calendar.cutDay!==current.calendar.cutDay||calendar.payDay!==current.calendar.payDay)return "Cambió el calendario de corte y pago.";
-  if(saleMode!==current.saleMode)return "Cambió la modalidad disponible del producto.";
   return "Cambió el cronograma de la cotización.";
 }
 export async function resolveRequest(actor:Actor,raw:unknown) {

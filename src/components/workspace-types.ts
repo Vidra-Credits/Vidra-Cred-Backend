@@ -10,13 +10,12 @@ export type ClientRow={
   approval:Approval;approval_note:string;cut_day:number|null;pay_day:number|null;
   mora_tea:string;
 };
-export type ProductMode="UNICO"|"CUOTAS"|"AMBOS";
 export type PackageRow={
   id:string;store_id:string;name:string;detail:string;currency:Currency;amount:string;active:boolean;
-  image:string|null;brand:string;supplier:string;unit:string;cash_price:string;sale_mode:ProductMode;
+  image:string|null;brand:string;supplier:string;unit:string;cash_price:string;
 };
 export type RequestRow={
-  id:string;client_id:string;package_id:string;purchase_date:string;months:number;mode:"CUOTAS"|"UNICO";
+  id:string;client_id:string;package_id:string;purchase_date:string;months:number;
   frequency:Frequency;grace:string;status:"PENDIENTE"|"APROBADA"|"RECHAZADA"|"CANCELADA";
   credit_id:string|null;note:string;created_at:string;resolved_at:string|null;client_name:string;
   package_name:string;amount:string;currency:Currency;review_issue:string|null;quote_snapshot:QuoteSnapshot|null;
@@ -26,4 +25,3 @@ export type View="panel"|"clientes"|"paquetes"|"compra"|"simulador"|"cronograma"
 export type Go=(view:View,id?:string)=>void;
 export type Refresh=()=>Promise<unknown>;
 export type Notify=(message:string)=>void;
-export const saleModeLabels:Record<ProductMode,string>={CUOTAS:"Cuotas mensuales",UNICO:"Pago único",AMBOS:"Pago único o cuotas"};

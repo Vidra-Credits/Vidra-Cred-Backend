@@ -32,7 +32,7 @@ function calculate(settings:Settings,delayEdits:Record<number,number>,edits:Sand
   const input:CreditInput={
     amount:settings.amount.trim(),currency:"PEN",tea:pct(settings.tea,"tea",100),
     purchaseDate:settings.purchaseDate,cutDay:readDay(settings.cutDay),payDay:readDay(settings.payDay),
-    months:settings.months,frequency:settings.frequency,grace:"S".repeat(length),mode:"CUOTAS"
+    months:settings.months,frequency:settings.frequency,grace:"S".repeat(length)
   };
   return sandbox(input,delaysFor(delayEdits,length),pct(settings.mora,"mora",200),edits,exploreLimits);
 }
@@ -96,7 +96,7 @@ export function Simulator({guest=false}:{guest?:boolean}) {
       <PageTitle title="Simulador"/>
       <section className="card simulator-card">
         <div className="card-head"><div className="simulator-summary"><h2>Cronograma editable</h2>
-          {schedule&&<p>{schedule.rows.length} {schedule.rows.length===1?"cuota":"cuotas"} · {schedule.input.frequency==="MENSUAL"?"Mensual":"Quincenal"} · Base {date(schedule.baseDate)}</p>}
+          {schedule&&<p>{schedule.rows.length} {schedule.rows.length===1?"cuota":"cuotas"} · {schedule.input.frequency==="MENSUAL"?"Mensual":"Quincenal"} · Primera cuota {date(schedule.rows[0].dueDate)}</p>}
           </div>
           {(result||hasEdits)&&<div className="row-actions">
             <button className="text-button" onClick={()=>change(settings,true)}><RotateCcw size={15}/> Restablecer filas</button>
@@ -106,7 +106,7 @@ export function Simulator({guest=false}:{guest?:boolean}) {
         <div className="simulator-settings">
           <div className="settings-fields">
             <Field label="Monto (S/)" error={error}><input name="amount" inputMode="numeric" placeholder="100–1 000 000" value={settings.amount} onChange={e=>change({...settings,amount:e.target.value})}/></Field>
-            <Field label="TEA compensatoria (%)" error={error}><input name="tea" inputMode="decimal" placeholder="0–100" value={settings.tea} onChange={e=>change({...settings,tea:e.target.value})}/></Field>
+            <Field label="TEA (%)" error={error}><input name="tea" inputMode="decimal" placeholder="0–100" value={settings.tea} onChange={e=>change({...settings,tea:e.target.value})}/></Field>
             <Field label="TEA moratoria (%)" error={error}><input name="mora" inputMode="decimal" placeholder="Hasta 200" value={settings.mora} onChange={e=>change({...settings,mora:e.target.value})}/></Field>
             <Field label="Fecha de compra" error={error}><input name="purchaseDate" type="date" value={settings.purchaseDate} onChange={e=>change({...settings,purchaseDate:e.target.value})}/></Field>
             <Field label="Día de corte" error={error}><input name="cutDay" inputMode="numeric" placeholder="1–31" value={settings.cutDay} onChange={e=>change({...settings,cutDay:e.target.value})}/></Field>

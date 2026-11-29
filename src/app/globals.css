@@ -405,6 +405,10 @@ body:has(dialog[open]) { overflow: hidden; }
   .access-visual { display: none; }
   .access-panel { padding: 1.05rem; }
   .simulator-settings, .row-editor, .values, .full-schedule > summary { padding-inline: .82rem; }
+  .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .55rem; margin-block-end: .9rem; }
+  .metric { padding: .65rem .75rem; }
+  .metric span, .metric small { font-size: .76rem; }
+  .metric strong { font-size: 1.12rem; }
 }
 @media (max-width: 370px) {
   .simulator-main, .simulator-settings { padding-inline: .6rem; }

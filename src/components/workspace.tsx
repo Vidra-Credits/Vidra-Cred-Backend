@@ -233,7 +233,7 @@ function Guide({role,go}:{role:Data["actor"]["role"];go:Go}) {
     <PageTitle title="Ayuda" subtitle={client?"Compras a crédito y vencimientos":system?"Administración de tiendas y simulación":"Ventas, aprobaciones y cobros"}/>
     <section className="card guide">
       <h2>{client?"Comprar desde el catálogo":system?"Administrar un comercio":"Atender una solicitud"}</h2>
-      {client?<ol><li>Consulte la línea disponible y busque un producto.</li><li>Elija plazo o pago único y revise la cotización.</li><li>Envíe la solicitud. Abra el contrato desde Mis solicitudes al aprobarse.</li></ol>
+      {client?<ol><li>Consulte la línea disponible y busque un producto.</li><li>Elija el número de cuotas mensuales y revise la cotización.</li><li>Envíe la solicitud. Abra el contrato desde Mis solicitudes al aprobarse.</li></ol>
         :system?<ol><li>Registre el calendario de la tienda y las credenciales del administrador.</li><li>Abra la tienda para consultar su operación.</li><li>Abra el Simulador e ingrese las condiciones del crédito que quiera probar.</li></ol>
         :<ol><li>Abra la cuenta nueva desde Solicitudes y defina la línea, tasa y plazo.</li><li>Revise la cotización de la compra antes de aprobarla.</li><li>Abra el crédito y registre el pago completo cuando venza la primera cuota pendiente.</li></ol>}
       <button className="secondary" onClick={()=>go(client?"catalogo":system?"tiendas":"solicitudes")}>{client?"Ir al catálogo":system?"Ver tiendas":"Ver solicitudes"}</button>
@@ -243,9 +243,11 @@ function Guide({role,go}:{role:Data["actor"]["role"];go:Go}) {
       <dl>
         <dt>Frecuencia</dt><dd>TEM = (1 + TEA)^(30/360) − 1. En contratos quincenales use TEQ con 15/360.</dd>
         <dt>Gracia</dt><dd>T capitaliza el interés, P paga el interés y S amortiza el capital.</dd>
-        <dt>Pago único</dt><dd>El interés usa los días reales entre la compra y el vencimiento, sobre una base anual de 360.</dd>
-        <dt>Prelación de pagos</dt><dd>Se cobra primero la mora de la cuota vencida, después el interés compensatorio y al final el capital.</dd>
-        <dt>Precisión</dt><dd>Las tasas efectivas derivadas de la TEA compensatoria se redondean a siete decimales en fracción. Los importes se expresan con dos decimales.</dd>
+        <dt>Inicio del cronograma</dt><dd>El saldo de la cuota 1 es el monto financiado. No se cobra interés entre la compra y el inicio del primer periodo.</dd>
+        <dt>Cuotas iguales</dt><dd>Las cuotas que amortizan son iguales. El céntimo de redondeo se ajusta en el interés de la última, que cierra el saldo en 0.00.</dd>
+        <dt>Mora</dt><dd>Cuota × ((1 + TEA moratoria)^(días de atraso/360) − 1).</dd>
+        <dt>Prelación de pagos</dt><dd>Se cobra primero la mora de la cuota vencida, después el interés y al final el capital.</dd>
+        <dt>Precisión</dt><dd>Las tasas efectivas derivadas de la TEA se redondean a siete decimales en fracción. Los importes se expresan con dos decimales.</dd>
       </dl>
     </section>
   </>;

@@ -7,15 +7,12 @@ import {type Actor,requireRole,requireStore,audit,hashPassword} from "./security
 import {readProductImage,type ProductImage} from "./product-image";
 
 const uuid=z.string().uuid();
-const rateStepSchema=z.object({from:z.number().int(),tea:z.string().max(20)}).strict();
 export const fingerprintSchema=z.string().regex(/^[a-f0-9]{64}$/,"Genere una vista previa vigente.");
-export const quoteSchema=z.object({storeId:uuid,clientId:uuid,packageId:uuid,purchaseDate:z.string(),frequency:z.enum(["MENSUAL","QUINCENAL"]).default("MENSUAL"),months:z.number().int(),grace:z.string().max(10),mode:z.enum(["CUOTAS","UNICO"]).default("CUOTAS"),rateSteps:z.array(rateStepSchema).max(4).default([])}).strict();
+export const quoteSchema=z.object({storeId:uuid,clientId:uuid,packageId:uuid,purchaseDate:z.string(),frequency:z.enum(["MENSUAL","QUINCENAL"]).default("MENSUAL"),months:z.number().int(),grace:z.string().max(10)}).strict();
 export const registrationSchema=quoteSchema.extend({idempotencyKey:uuid,previewFingerprint:fingerprintSchema});
 export const paySchema=z.object({creditId:uuid,installmentNumber:z.number().int().min(1).max(10),paidDate:z.string(),total:z.string().regex(/^\d+\.\d{2}$/),reference:z.string().trim().min(1).max(120),idempotencyKey:uuid}).strict();
 export type QuoteInput=z.input<typeof quoteSchema>;
 const fingerprintOf=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
-/** jsonb no conserva el orden de las claves: se compara por contenido. */
-const stepsKey=(steps:{from:number;tea:string}[])=>(steps??[]).map(x=>`${x.from}:${x.tea}`).join("|");
 export async function loadCredits(db:DB,storeId:string,clientId?:string):Promise<Credit[]> {
   const {rows}=await db.query("SELECT c.*,cl.name client_name FROM credits c JOIN clients cl ON cl.id=c.client_id WHERE c.store_id=$1 AND ($2::uuid IS NULL OR c.client_id=$2) ORDER BY c.purchase_date DESC,c.id",[storeId,clientId??null]);
   if(!rows.length)return [];
@@ -29,18 +26,15 @@ export async function getQuote(db:DB,actor:Actor,input:QuoteInput,lock=false) {
   dateOnly(input.purchaseDate);if(input.purchaseDate>today())throw new RuleError("La compra no puede ser posterior a hoy.","purchaseDate");
   const client=await db.query(`SELECT id,name,currency,approval,max_months,tea,mora_tea,cut_day,pay_day,credit_limit
     FROM clients WHERE id=$1 AND store_id=$2 AND active`,[input.clientId,input.storeId]);
-  const pack=await db.query("SELECT id,name,amount,cash_price,currency,sale_mode FROM packages WHERE id=$1 AND store_id=$2 AND active"+(lock?" FOR SHARE":""),[input.packageId,input.storeId]);
+  const pack=await db.query("SELECT id,name,amount,cash_price,currency FROM packages WHERE id=$1 AND store_id=$2 AND active"+(lock?" FOR SHARE":""),[input.packageId,input.storeId]);
   const store=await db.query("SELECT * FROM stores WHERE id=$1 AND active"+(lock?" FOR SHARE":""),[input.storeId]);
   const c=client.rows[0],p=pack.rows[0],t=store.rows[0];
   if(!c||!p||!t)throw new RuleError("Cliente, paquete o tienda no disponible.","general",404);
   if(c.approval!=="APROBADO")throw new RuleError(c.approval==="PENDIENTE"?"La cuenta aún está pendiente de aprobación de la tienda.":"La tienda no aprobó esta cuenta para comprar a crédito.","clientId");
   if(c.currency!==p.currency)throw new RuleError("La moneda del cliente y del paquete debe coincidir.","packageId");
   if(input.months>c.max_months)throw new RuleError(`El plazo máximo del cliente es ${c.max_months} meses.`,"months");
-  const mode=input.mode??"CUOTAS",rateSteps=input.rateSteps??[];
-  if(rateSteps.length)throw new RuleError("La TEA debe ser uniforme en todo el crédito.","rateSteps");
-  if(p.sale_mode!=="AMBOS"&&p.sale_mode!==mode)throw new RuleError(p.sale_mode==="UNICO"?"Este producto solo se vende a pago único en la fecha de pago.":"Este producto solo se vende en cuotas.","mode");
   // Corte y pago: los del cliente si los tiene pactados; si no, los de la tienda.
-  const schedule=simulate({amount:p.amount,currency:p.currency,tea:c.tea,purchaseDate:input.purchaseDate,months:input.months,cutDay:c.cut_day??t.cut_day,payDay:c.pay_day??t.pay_day,grace:input.grace,mode,rateSteps,frequency:input.frequency??"MENSUAL",mora:c.mora_tea??"0.35"});
+  const schedule=simulate({amount:p.amount,currency:p.currency,tea:c.tea,purchaseDate:input.purchaseDate,months:input.months,cutDay:c.cut_day??t.cut_day,payDay:c.pay_day??t.pay_day,grace:input.grace,frequency:input.frequency??"MENSUAL",mora:c.mora_tea??"0.35"});
   validateMoratoryRate(schedule.input.mora??POLICY.mora,schedule.input.tea,"clientId");
   const credits=await loadCredits(db,input.storeId,c.id);
   const line=creditLine(c.credit_limit,credits,input.purchaseDate),lineNow=creditLine(c.credit_limit,credits,today());
@@ -50,8 +44,7 @@ export async function getQuote(db:DB,actor:Actor,input:QuoteInput,lock=false) {
   const terms={
     price:{amount:String(p.amount),cash:String(p.cash_price),currency:schedule.input.currency},
     rate:{tea:schedule.input.tea,mora:schedule.input.mora},
-    calendar:{cutDay:schedule.input.cutDay,payDay:schedule.input.payDay},
-    saleMode:String(p.sale_mode)
+    calendar:{cutDay:schedule.input.cutDay,payDay:schedule.input.payDay}
   };
   const snapshot={schedule,terms,packageName:String(p.name)};
   const fingerprint=fingerprintOf({storeId:t.id,clientId:c.id,packageId:p.id,schedule,terms});
@@ -60,8 +53,8 @@ export async function getQuote(db:DB,actor:Actor,input:QuoteInput,lock=false) {
 export type Quote=Awaited<ReturnType<typeof getQuote>>;
 export type QuoteSnapshot=Pick<Quote,"schedule"|"terms"|"packageName">;
 export async function insertCredit(db:DB,actor:Actor,input:QuoteInput,schedule:Schedule,packageName:string,idempotencyKey:string,id:string=randomUUID()) {
-  await db.query("INSERT INTO credits(id,store_id,client_id,package_id,user_id,purchase_date,amount,currency,tea,mora,months,initial_balance,initial_interest,cut_date,base_date,snapshot,legal_reference,idempotency_key,mode,rate_steps) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",
-    [id,input.storeId,input.clientId,input.packageId,actor.id,input.purchaseDate,schedule.input.amount,schedule.input.currency,schedule.input.tea,schedule.input.mora,input.months,schedule.initialBalance,schedule.initialInterest,schedule.cutDate,schedule.baseDate,JSON.stringify({schedule,packageName}),JSON.stringify(legalReference(input.purchaseDate,schedule.input.currency)),idempotencyKey,schedule.input.mode??"CUOTAS",JSON.stringify(schedule.input.rateSteps??[])]);
+  await db.query("INSERT INTO credits(id,store_id,client_id,package_id,user_id,purchase_date,amount,currency,tea,mora,months,cut_date,base_date,snapshot,legal_reference,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+    [id,input.storeId,input.clientId,input.packageId,actor.id,input.purchaseDate,schedule.input.amount,schedule.input.currency,schedule.input.tea,schedule.input.mora,input.months,schedule.cutDate,schedule.baseDate,JSON.stringify({schedule,packageName}),JSON.stringify(legalReference(input.purchaseDate,schedule.input.currency)),idempotencyKey]);
   for(const r of schedule.rows) await db.query("INSERT INTO installments(id,credit_id,number,due_date,grace,opening,interest,payment,principal,closing,capitalized,tea) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",[randomUUID(),id,r.number,r.dueDate,r.grace,r.opening,r.interest,r.payment,r.principal,r.closing,r.capitalized,r.tea??schedule.input.tea]);
   await audit(db,actor,"REGISTRAR_CREDITO",id,{amount:schedule.input.amount,currency:schedule.input.currency},input.storeId);
   return id;
@@ -72,8 +65,8 @@ export async function registerCredit(actor:Actor,raw:unknown) {
   return transaction(async db=>{
     requireRole(actor,["NEGOCIO","SISTEMA"]);requireStore(actor,input.storeId);
     await db.query("SELECT id FROM clients WHERE id=$1 AND store_id=$2 FOR UPDATE",[input.clientId,input.storeId]);
-    const existing=await db.query("SELECT id,store_id,client_id,package_id,purchase_date,months,mode,rate_steps,snapshot FROM credits WHERE idempotency_key=$1",[input.idempotencyKey]);
-    if(existing.rows[0]) {const e=existing.rows[0];if(e.store_id!==input.storeId||e.client_id!==input.clientId||e.package_id!==input.packageId||e.purchase_date!==input.purchaseDate||e.months!==input.months||e.snapshot.schedule.input.grace!==input.grace||(e.snapshot.schedule.input.frequency??"QUINCENAL")!==input.frequency||e.mode!==(input.mode??"CUOTAS")||stepsKey(e.rate_steps)!==stepsKey(input.rateSteps??[]))throw new RuleError("La clave ya se utilizó para otra solicitud.","general",409);return {id:e.id,replayed:true};}
+    const existing=await db.query("SELECT id,store_id,client_id,package_id,purchase_date,months,snapshot FROM credits WHERE idempotency_key=$1",[input.idempotencyKey]);
+    if(existing.rows[0]) {const e=existing.rows[0];if(e.store_id!==input.storeId||e.client_id!==input.clientId||e.package_id!==input.packageId||e.purchase_date!==input.purchaseDate||e.months!==input.months||e.snapshot.schedule.input.grace!==input.grace||(e.snapshot.schedule.input.frequency??"QUINCENAL")!==input.frequency)throw new RuleError("La clave ya se utilizó para otra solicitud.","general",409);return {id:e.id,replayed:true};}
     if(input.frequency!=="MENSUAL")throw new RuleError("Las ventas nuevas usan frecuencia mensual.","frequency");
     const quote=await getQuote(db,actor,input,true);
     if(quote.fingerprint!==input.previewFingerprint)throw new RuleError("Las condiciones cambiaron. Genere una nueva vista previa.","previewFingerprint",409);
@@ -116,7 +109,7 @@ const clientSchema=z.object({
   approval:z.enum(["PENDIENTE","APROBADO","RECHAZADO"]).optional(),approvalNote:z.string().max(300).optional(),
   portalEmail:z.email().max(120).optional(),portalPassword:z.string().min(10).max(128).optional()
 }).strict();
-const packageSchema=z.object({id:uuid.optional(),storeId:uuid,name:z.string().trim().min(2).max(120),detail:z.string().max(500),currency:z.enum(["PEN","USD"]),amount:z.string(),cashPrice:z.string(),brand:z.string().trim().max(80).default(""),supplier:z.string().trim().max(120).default(""),unit:z.string().trim().min(1,"Indique la unidad de medida.").max(30).default("Paquete"),saleMode:z.enum(["UNICO","CUOTAS","AMBOS"]).default("AMBOS"),image:z.string().regex(/^\/productos\/[A-Za-z0-9._-]+$/).max(200).nullable().optional(),removeImage:z.boolean().default(false),active:z.boolean()}).strict();
+const packageSchema=z.object({id:uuid.optional(),storeId:uuid,name:z.string().trim().min(2).max(120),detail:z.string().max(500),currency:z.enum(["PEN","USD"]),amount:z.string(),cashPrice:z.string(),brand:z.string().trim().max(80).default(""),supplier:z.string().trim().max(120).default(""),unit:z.string().trim().min(1,"Indique la unidad de medida.").max(30).default("Paquete"),image:z.string().regex(/^\/productos\/[A-Za-z0-9._-]+$/).max(200).nullable().optional(),removeImage:z.boolean().default(false),active:z.boolean()}).strict();
 export async function saveEntity(actor:Actor,kind:string,raw:unknown,file?:File,rawKey?:string|null) {
   requireRole(actor,kind==="stores"?["SISTEMA"]:["SISTEMA","NEGOCIO"]);
   const key=rawKey?uuid.parse(rawKey):null;
@@ -197,17 +190,17 @@ async function saveEntityInTransaction(db:DB,actor:Actor,kind:string,raw:unknown
       if(!new D(cash).eq(money(cash)))throw new RuleError("Use como máximo dos decimales.","cashPrice");
       if(new D(cash).gte(v.amount))throw new RuleError("El precio al contado debe ser menor que el monto financiado.","cashPrice");
       const id=v.id??randomUUID();
-      const values=[id,v.storeId,v.name,v.detail,v.currency,v.amount,v.active,v.image??null,cash,v.brand,v.supplier,v.unit,v.saleMode,photo?.data??null,photo?.mime??null];
+      const values=[id,v.storeId,v.name,v.detail,v.currency,v.amount,v.active,v.image??null,cash,v.brand,v.supplier,v.unit,photo?.data??null,photo?.mime??null];
       if(v.id) {
         const replaceImage=Boolean(photo)||v.removeImage||v.image!==undefined;
-        const r=await db.query(`UPDATE packages SET name=$3,detail=$4,currency=$5,amount=$6,active=$7,cash_price=$9,brand=$10,supplier=$11,unit=$12,sale_mode=$13,
-          image=CASE WHEN $16 THEN $8 ELSE image END,
-          image_data=CASE WHEN $16 THEN $14 ELSE image_data END,
-          image_mime=CASE WHEN $16 THEN $15 ELSE image_mime END
+        const r=await db.query(`UPDATE packages SET name=$3,detail=$4,currency=$5,amount=$6,active=$7,cash_price=$9,brand=$10,supplier=$11,unit=$12,
+          image=CASE WHEN $15 THEN $8 ELSE image END,
+          image_data=CASE WHEN $15 THEN $13 ELSE image_data END,
+          image_mime=CASE WHEN $15 THEN $14 ELSE image_mime END
           WHERE id=$1 AND store_id=$2 RETURNING id`,[...values,replaceImage]);
         if(!r.rowCount)throw new RuleError("Producto no disponible.","general",404);
-      } else await db.query("INSERT INTO packages(id,store_id,name,detail,currency,amount,active,image,cash_price,brand,supplier,unit,sale_mode,image_data,image_mime) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",values);
-      await audit(db,actor,"GUARDAR_PAQUETE",id,{amount:v.amount,cashPrice:cash,currency:v.currency,saleMode:v.saleMode},v.storeId);return {id};
+      } else await db.query("INSERT INTO packages(id,store_id,name,detail,currency,amount,active,image,cash_price,brand,supplier,unit,image_data,image_mime) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",values);
+      await audit(db,actor,"GUARDAR_PAQUETE",id,{amount:v.amount,cashPrice:cash,currency:v.currency},v.storeId);return {id};
     }
     throw new RuleError("Operación no disponible.","general",404);
 }
@@ -238,12 +231,12 @@ async function readWorkspace(db:DB,actor:Actor,requestedStore?:string) {
       approval,approval_note,cut_day,pay_day
       FROM clients WHERE store_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY name`,[storeId,clientId]);
   // xmin changes when a product is edited so the browser requests its replacement even on the same card.
-  const packages=await db.query(`SELECT id,store_id,name,detail,currency,amount,active,brand,supplier,unit,cash_price,sale_mode,
+  const packages=await db.query(`SELECT id,store_id,name,detail,currency,amount,active,brand,supplier,unit,cash_price,
       CASE WHEN image_mime IS NOT NULL THEN '/api/packages/'||id||'/image?v='||xmin::text ELSE image END AS image
       FROM packages WHERE store_id=$1 AND ($2::uuid IS NULL OR (active AND currency=(SELECT currency FROM clients WHERE id=$2))) ORDER BY amount,name`,[storeId,clientId]);
   const credits=await loadCredits(db,storeId,clientId??undefined);
   const trail=clientId?{rows:[]}:await db.query("SELECT a.action,a.entity_id,a.details,a.created_at,u.name user_name FROM audit a LEFT JOIN users u ON u.id=a.user_id WHERE a.store_id=$1 AND a.action<>'INICIAR_SESION' ORDER BY a.id DESC LIMIT 20",[storeId]);
-  const requests=await db.query(`SELECT r.id,r.client_id,r.package_id,r.purchase_date,r.months,r.mode,r.grace,r.frequency,r.status,r.credit_id,r.note,
+  const requests=await db.query(`SELECT r.id,r.client_id,r.package_id,r.purchase_date,r.months,r.grace,r.frequency,r.status,r.credit_id,r.note,
       r.created_at,r.resolved_at,r.review_issue,r.quote_snapshot,c.name client_name,
       COALESCE(r.quote_snapshot->>'packageName',p.name) package_name,
       COALESCE(r.quote_snapshot#>>'{schedule,input,amount}',p.amount::text) amount,

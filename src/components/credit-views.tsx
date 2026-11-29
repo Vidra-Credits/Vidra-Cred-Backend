@@ -15,8 +15,8 @@ export function Values({items}:{items:[string,ReactNode][]}) {
 }
 
 export function ScheduleView({schedule,rows,currency}:{schedule:Schedule;rows?:StatementRow[];currency:Currency}) {
-  const single=schedule.input.mode==="UNICO",period=periodLabel(schedule.input.frequency);
-  const headings=["Vencimiento","Gracia","TEA %",...(!single?[period+" %"]:[]),
+  const period=periodLabel(schedule.input.frequency);
+  const headings=["Vencimiento","Gracia",period+" %",
     "Saldo inicial","Interés","Cuota pactada","Capital","Saldo final",
     ...(rows?["Estado","Fecha de pago","Días de atraso","Mora","Pago recibido","Por cobrar"]:[])];
   const amount=(v:string)=>num(v);
@@ -39,7 +39,7 @@ export function ScheduleView({schedule,rows,currency}:{schedule:Schedule;rows?:S
           const row=rows?.[i];
           return <tr key={item.number} role="row">
             <th scope="row" role="rowheader"><span className="sheet-row-prefix">Cuota </span>{item.number}</th>
-            {cells([date(item.dueDate),item.grace,percent(item.tea??schedule.input.tea),...(!single?[percent(item.teq??schedule.teq)]:[]),
+            {cells([date(item.dueDate),item.grace,percent(item.teq??schedule.teq),
               ...[item.opening,item.interest,item.payment,item.principal,item.closing].map(amount),
               ...(rows?[row&&<Badge status={row.status}/>,date(row?.paidDate),row?.daysLate??"—",
                 row?amount(row.lateFee):"—",row?amount(row.totalPaid):"—",row?amount(row.pending):"—"]:[])])}
@@ -48,21 +48,21 @@ export function ScheduleView({schedule,rows,currency}:{schedule:Schedule;rows?:S
       </tbody>
       <tfoot role="rowgroup"><tr role="row">
         <th scope="row" role="rowheader">Totales</th>
-        {cells(["—","—","—",...(!single?["—"]:[]),"—",amount(schedule.totals.interest),amount(schedule.totals.payments),
+        {cells(["—","—","—","—",amount(schedule.totals.interest),amount(schedule.totals.payments),
           amount(schedule.totals.principal),amount(schedule.rows.at(-1)!.closing),
           ...(rows?["—","—","—",amount(sum(rows.map(row=>row.lateFee))),amount(sum(rows.map(row=>row.totalPaid))),amount(sum(rows.map(row=>row.pending)))]:[])])}
       </tr></tfoot>
     </table>
-    <p className="sheet-key">Gracia: S amortiza · P solo paga interés · T capitaliza. El interés total incluye el desfase inicial.</p>
+    <p className="sheet-key">Gracia: S amortiza · P solo paga interés · T capitaliza.</p>
   </div>;
 }
 
 export function QuoteSummary({schedule}:{schedule:Schedule}) {
-  const {currency,mode,tea,mora}=schedule.input,single=mode==="UNICO";
+  const {currency,tea,mora}=schedule.input;
   return <div className="quote-overview">
     <Values items={[
-      [single?"Vencimiento":"Primera cuota",date(schedule.rows[0].dueDate)],
-      ...(!single?[["Cuota base",fmt(schedule.ordinaryPayment,currency)] as [string,string]]:[]),
+      ["Primera cuota",date(schedule.rows[0].dueDate)],
+      [schedule.input.frequency==="MENSUAL"?"Cuota mensual":"Cuota quincenal",fmt(schedule.ordinaryPayment,currency)],
       ["Interés total",fmt(schedule.totals.interest,currency)],["Total a pagar",<strong>{fmt(schedule.totals.payments,currency)}</strong>],
       ["TEA",rate(tea)],["TEA moratoria",rate(mora??POLICY.mora)]
     ]}/>
@@ -130,11 +130,10 @@ function CreditDetail({credit:c,data,asOf,go,refresh,notify}:{credit:Credit;data
     </div>
     <section className="card">
       <div className="card-head"><div><h2>Cronograma del crédito</h2>
-        <p>{sc.input.mode==="UNICO"?`Pago único · ${sc.initialDays} días de interés`:`${frequencyName(sc)} · ${sc.rows.length} cuotas · ${periodLabel(sc.input.frequency)} ${rate(sc.teq)}`}</p></div></div>
+        <p>{`${frequencyName(sc)} · ${sc.rows.length} cuotas de ${fmt(sc.ordinaryPayment,c.currency)} · TEA ${rate(sc.input.tea)} · ${periodLabel(sc.input.frequency)} ${rate(sc.teq)} · TEA moratoria ${rate(sc.input.mora??POLICY.mora)}`}</p></div></div>
       <ScheduleView schedule={sc} rows={s.rows} currency={c.currency}/>
       <details className="full-schedule"><summary>Conciliación de intereses y capital</summary>
         <Values items={[
-          ["Interés del desfase inicial",fmt(sc.initialInterest,c.currency)],
           ["Interés capitalizado durante la gracia total",fmt(sum(sc.rows.map(r=>r.capitalized)),c.currency)],
           ["Interés de las cuotas pactadas",fmt(sc.totals.cashInterest,c.currency)],
           ["Interés total",fmt(sc.totals.interest,c.currency)],["Amortizaciones recibidas",fmt(s.paidPrincipal,c.currency)],
@@ -181,9 +180,9 @@ export function PaymentView({credit,number,onClose,onDone}:{credit:Credit;number
         </Field>
         <div className="quote-overview"><Values items={[
           ["Cuota pactada",fmt(row.payment,currency)],[fee?`Mora · ${fee.days} días`:"Mora",fee?fmt(fee.amount,currency):"—"],
-          ["Interés compensatorio",fmt(row.interest,currency)],["Amortización de capital",fmt(row.principal,currency)]
+          ["Interés",fmt(row.interest,currency)],["Amortización de capital",fmt(row.principal,currency)]
         ]}/></div>
-        <Field label="Importe completo a recibir" hint="Orden de imputación: mora, interés compensatorio y capital." error={error}>
+        <Field label="Importe completo a recibir" hint="Orden de imputación: mora, interés y capital." error={error}>
           <input name="total" className="amount-input" readOnly value={total===null?"—":fmt(total,currency)}/>
         </Field>
         <div className="form-actions">
@@ -214,7 +213,7 @@ export function CutView({data,asOf,store,go}:{data:Data;asOf:string;store:StoreR
       if(r.lateFee!=="0.00")rows.push([...meta,"Intereses por mora",0,0,r.lateFee,r.lateFee,r.category]);
     }
     for(const t of totals)rows.push(["","","","","",t.currency,`Total ${t.currency}`,"","",t.mora,t.total,""]);
-    csvDownload("corte-"+listing.start+".csv",["Cliente","Fecha de compra","Crédito","Cuota","Vencimiento","Moneda","Concepto","Interés compensatorio","Capital","Mora","Por cobrar","Ciclo"],rows);
+    csvDownload("corte-"+listing.start+".csv",["Cliente","Fecha de compra","Crédito","Cuota","Vencimiento","Moneda","Concepto","Interés","Capital","Mora","Por cobrar","Ciclo"],rows);
   }
   return <>
     <button className="text-button back-link" onClick={()=>go("cronograma")}><ArrowLeft size={16}/> Créditos</button>

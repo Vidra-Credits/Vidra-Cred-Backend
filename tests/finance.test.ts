@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {D,simulate,money,sum,calendar,nextDueDates,statement,creditLine,lateFee,cutListing,dateOnly,RuleError,scenario,policyIssues,addDays,type CreditInput,type Credit} from "../src/lib/finance";
+import {D,simulate,money,sum,calendar,nextDueDates,statement,creditLine,lateFee,cutListing,dateOnly,RuleError,scenario,addDays,effectiveRate,EXPLORE_LIMITS,type CreditInput,type Credit} from "../src/lib/finance";
 import {legalReference} from "../src/lib/legal";
 const base:CreditInput={amount:"2000",currency:"PEN",tea:"0.20",purchaseDate:"2026-07-08",months:1,cutDay:25,payDay:5,grace:"SS"};
 const cases=[base,{...base,amount:"4800",tea:"0.25",purchaseDate:"2026-03-28",months:5,grace:"TPPSSSSSSS"},{...base,amount:"1500",tea:"0.15",purchaseDate:"2026-06-15",months:3,grace:"TTSSSS"}];
@@ -26,17 +26,22 @@ test("corte informa la tasa moratoria del contrato, incluso después de cambiar 
   assert.equal(row.lateFee,lateFee(row.payment,row.dueDate,"2026-08-30","0.12").amount);
   assert.ok(new D(row.lateFee).gt(0));
 });
-test("los tres casos reproducen fila 0, cuota ordinaria, fechas y ajuste final",()=>{
-  const expected=[["2028.56","1025.90","1025.89","51.79"],["4914.40","735.34","735.34","440.04"],["1511.69","387.95","387.94","51.79"]];
-  cases.forEach((input,i)=>{const s=simulate(input),e=expected[i];assert.equal(s.initialBalance,e[0]);assert.equal(s.ordinaryPayment,e[1]);assert.equal(s.rows.at(-1)!.payment,e[2]);assert.equal(s.totals.interest,e[3]);assert.equal(s.rows.at(-1)!.closing,"0.00");});
+test("los tres casos: saldo inicial = monto, cuotas idénticas, fechas y cierre en 0.00",()=>{
+  const expected=[["1011.45","22.90"],["718.22","318.06"],["384.95","39.80"]];
+  cases.forEach((input,i)=>{
+    const s=simulate(input),e=expected[i];
+    assert.equal(s.rows[0].opening,money(input.amount));assert.equal(s.ordinaryPayment,e[0]);assert.equal(s.totals.interest,e[1]);
+    assert.ok(s.rows.filter(r=>r.grace==="S").every(r=>r.payment===e[0]));assert.equal(s.rows.at(-1)!.closing,"0.00");
+  });
+  assert.deepEqual(simulate(cases[1]).rows.map(r=>r.interest),["44.84","45.26","45.26","45.26","38.97","32.62","26.22","19.76","13.23","6.64"]);
   assert.equal(simulate(cases[1]).rows[9].dueDate,"2026-10-05");
   assert.equal(simulate(cases[2]).rows[5].dueDate,"2026-10-05");
 });
 test("moras al 35 por ciento, como el informe",()=>{
-  assert.equal(lateFee("1025.89","2026-09-05","2026-09-10").amount,"4.28");
-  assert.equal(lateFee("735.34","2026-07-20","2026-07-25").amount,"3.07");
-  assert.equal(lateFee("735.34","2026-08-20","2026-09-01").amount,"7.39");
-  assert.equal(lateFee("387.95","2026-09-05","2026-09-08").amount,"0.97");
+  assert.equal(lateFee("1011.45","2026-09-05","2026-09-10").amount,"4.22");
+  assert.equal(lateFee("718.22","2026-07-20","2026-07-25").amount,"3.00");
+  assert.equal(lateFee("718.22","2026-08-20","2026-09-01").amount,"7.22");
+  assert.equal(lateFee("384.95","2026-09-05","2026-09-08").amount,"0.96");
   assert.equal(lateFee("1000","2026-09-05","2026-09-04").amount,"0.00");
 });
 test("calendario fijo, compra en y después del corte",()=>{
@@ -52,12 +57,12 @@ test("las cuotas futuras nunca amortizan el saldo actual y las fechas de pago go
   const c=credit(cases[1]);
   assert.equal(statement(c,"2026-03-27").outstanding,"0.00");
   assert.equal(statement(c,"2026-03-28").outstanding,"4800.00");
-  assert.equal(statement(c,"2026-05-05").outstanding,"4914.40");
-  assert.equal(statement(c,"2026-05-20").outstanding,"4960.31");
-  assert.equal(statement(c,"2027-01-01").outstanding,"4960.31");
-  const r=c.schedule.rows[3];c.payments.push({installmentNumber:4,paidDate:"2026-07-10",lateFee:"3.07",interest:r.interest,principal:r.principal,total:sum([r.payment,"3.07"])});
-  assert.equal(statement(c,"2026-07-09").outstanding,"4960.31");
-  assert.equal(statement(c,"2026-07-10").outstanding,"4271.30");
+  assert.equal(statement(c,"2026-05-05").outstanding,"4800.00");
+  assert.equal(statement(c,"2026-05-20").outstanding,"4844.84");
+  assert.equal(statement(c,"2027-01-01").outstanding,"4844.84");
+  const r=c.schedule.rows[3];c.payments.push({installmentNumber:4,paidDate:"2026-07-10",lateFee:"3.00",interest:r.interest,principal:r.principal,total:sum([r.payment,"3.00"])});
+  assert.equal(statement(c,"2026-07-09").outstanding,"4844.84");
+  assert.equal(statement(c,"2026-07-10").outstanding,"4171.88");
   assert.equal(statement(c,"2026-05-20").rows[0].status,"GRACIA_TOTAL");
   assert.equal(statement(c,"2026-05-20").rows[0].pending,"0.00");
   assert.equal(creditLine("1000",[c],"2026-07-10").available,"0.00");
@@ -69,7 +74,9 @@ test("conciliación al céntimo en 150 combinaciones de monto, tasa, plazo y gra
   for(const amount of ["1000","2300","4800","5000","1500"])for(const tea of ["0.15","0.20","0.25"])for(let months=1;months<=5;months++)for(const grace of ["S".repeat(months*2),"T"+"P".repeat(months*2-2)+"S"]){
     const s=simulate({...base,amount,tea,months,grace});
     assert.equal(s.rows.at(-1)!.closing,"0.00");
-    assert.equal(s.totals.principal,sum([s.initialBalance,...s.rows.map(r=>r.capitalized)]));
+    assert.equal(s.rows[0].opening,money(amount));
+    assert.equal(s.totals.principal,sum([amount,...s.rows.map(r=>r.capitalized)]));
+    assert.ok(s.rows.filter(r=>r.grace==="S").every(r=>r.payment===s.ordinaryPayment));
     assert.equal(s.totals.payments,sum([s.totals.principal,s.totals.cashInterest]));
     assert.equal(s.totals.interest,money(new D(s.totals.payments).minus(amount)));
     for(const r of s.rows){assert.equal(r.closing,money(new D(r.opening).plus(r.capitalized).minus(r.principal)));if(r.grace!=="T")assert.equal(r.payment,sum([r.principal,r.interest]));}
@@ -93,7 +100,7 @@ test("el escenario reproduce la mora real cuota por cuota y los totales concilia
   const input={...base,amount:"3000",months:2,purchaseDate:"2026-08-10",grace:"SSSS"};
   const e=scenario(input,[10,10,10,10],"0.35");
   e.rows.forEach(r=>{assert.equal(r.daysLate,10);assert.equal(r.lateFee,lateFee(r.payment,r.dueDate,addDays(r.dueDate,10),"0.35").amount);assert.equal(r.total,money(new D(r.payment).plus(r.lateFee)));});
-  assert.equal(e.rows[0].lateFee,"6.48");
+  assert.equal(e.rows[0].lateFee,"6.40");
   assert.equal(e.totals.totalPaid,sum([e.totals.installments,e.totals.lateFee]));
   assert.equal(e.totals.financialCost,money(new D(e.totals.totalPaid).minus(input.amount)));
   assert.equal(scenario(input,[0,0,0,0],"0.35").totals.lateFee,"0.00");
@@ -111,14 +118,17 @@ test("el escenario respeta el orden de pago, la gracia total y la tasa moratoria
   assert.ok(new D(high.totals.lateFee).gt(low.totals.lateFee));
   assert.equal(scenario(input,[10,10,10,10],"0").totals.lateFee,"0.00");
 });
-test("modo exploración acepta valores fuera de la política y policyIssues los avisa; los créditos reales los rechazan",()=>{
+test("modo exploración acepta valores fuera de la política; los créditos reales los rechazan",()=>{
   const wild={...base,amount:"12000",tea:"0.30",months:8,grace:"S".repeat(16)};
   assert.throws(()=>simulate(wild),RuleError);
   const e=scenario(wild,Array(16).fill(5),"0.35");
   assert.equal(e.rows.length,16);assert.equal(e.rows.at(-1)!.closing,"0.00");
-  assert.equal(policyIssues(wild).length,3);
-  assert.deepEqual(policyIssues({amount:"3000",tea:"0.20",months:3}),[]);
-  assert.equal(policyIssues({amount:"1250",tea:"0.20",months:3}).length,1);
+  assert.ok(e.rows.every(r=>r.payment===e.schedule.ordinaryPayment));
+});
+test("con tasa cero (solo simulador) el redondeo no puede ir al interés y se cobra el saldo en la última cuota",()=>{
+  const s=simulate({...base,amount:"100",tea:"0",months:3,grace:"SSS",frequency:"MENSUAL"},{...EXPLORE_LIMITS,teaMin:"0"});
+  assert.deepEqual(s.rows.map(r=>r.payment),["33.33","33.33","33.34"]);
+  assert.ok(s.rows.every(r=>r.interest==="0.00"));assert.equal(s.rows.at(-1)!.closing,"0.00");
 });
 test("el escenario rechaza datos inválidos con RuleError",()=>{
   const ok={...base,months:1,grace:"SS"};
@@ -139,41 +149,32 @@ test("barrido del escenario: 5 plazos × 4 gracias × 3 tasas × 3 atrasos conci
   }
 });
 
-test("tasa por tramos: la cuota se recalcula con la tasa vigente, cierra en 0 y sin tramos es idéntico",()=>{
-  const input={...base,amount:"4800",tea:"0.25",purchaseDate:"2026-03-28",months:5,grace:"TPPSSSSSSS"};
-  const plain=simulate(input),same=simulate({...input,rateSteps:[]});
-  assert.deepEqual(same.rows,plain.rows);assert.equal(same.ordinaryPayment,"735.34");
-  const v=simulate({...input,rateSteps:[{from:6,tea:"0.18"}]});
-  assert.equal(v.rows.at(-1)!.closing,"0.00");
-  v.rows.forEach((r,k)=>assert.equal(r.tea,k+1>=6?"0.180000000000":"0.250000000000"));
-  assert.deepEqual(v.rows.slice(0,5).map(r=>r.payment),plain.rows.slice(0,5).map(r=>r.payment));
-  assert.ok(new D(v.rows[5].payment).lt(plain.rows[5].payment));
-  assert.ok(new D(v.totals.interest).lt(plain.totals.interest));
-  assert.equal(v.ordinaryPayment,"735.34");assert.equal(v.totals.payments,sum([v.totals.principal,v.totals.cashInterest]));
-  const two=simulate({...input,rateSteps:[{from:5,tea:"0.20"},{from:8,tea:"0.15"}]});
-  assert.equal(two.rows.at(-1)!.closing,"0.00");assert.equal(two.rows[4].tea,"0.200000000000");assert.equal(two.rows[7].tea,"0.150000000000");
+test("enunciado: 2 000 a TEA 20 %, 3 cuotas mensuales iguales de 687.18 sin interés antes del primer periodo",()=>{
+  const s=simulate({...base,purchaseDate:"2026-07-14",months:3,grace:"SSS",frequency:"MENSUAL"});
+  assert.equal(s.teq,"0.0153095");
+  assert.deepEqual(s.rows.map(r=>[r.opening,r.interest,r.payment,r.principal,r.closing]),[
+    ["2000.00","30.62","687.18","656.56","1343.44"],["1343.44","20.57","687.18","666.61","676.83"],["676.83","10.35","687.18","676.83","0.00"]]);
+  assert.equal(s.totals.interest,"61.54");assert.equal(s.totals.payments,"2061.54");assert.equal(s.totals.principal,"2000.00");
+  // 676.83 × 0.0153095 = 10.36; la última cuota ajusta 1 céntimo en el interés para cerrar en 0.00 sin cambiar la cuota.
+  assert.equal(money(new D("676.83").mul(s.teq)),"10.36");
 });
-test("tasa por tramos: valida orden, rango de cuota y tasa",()=>{
-  const ok={...base,months:3,grace:"SSSSSS"};
-  for(const rateSteps of [[{from:1,tea:"0.2"}],[{from:7,tea:"0.2"}],[{from:3,tea:"0.2"},{from:3,tea:"0.18"}],[{from:4,tea:"0.2"},{from:3,tea:"0.18"}],[{from:3,tea:"0.30"}],[{from:2.5,tea:"0.2"}],[{from:2,tea:"0.2"},{from:3,tea:"0.2"},{from:4,tea:"0.2"},{from:5,tea:"0.2"},{from:6,tea:"0.2"}]])assert.throws(()=>simulate({...ok,rateSteps}),RuleError);
-  assert.ok(simulate({...ok,rateSteps:[{from:3,tea:"0.18"}]}).rows.length===6);
-  assert.equal(scenario({...ok,tea:"0.3",rateSteps:[{from:3,tea:"0.5"}]},Array(6).fill(0),"0.35").rows[2].tea,"0.500000000000");
-  assert.equal(policyIssues({amount:"3000",tea:"0.20",months:3,rateSteps:[{from:3,tea:"0.5"}]}).length,1);
-});
-test("pago único: una cuota en la fecha de pago con interés por los días de la compra al pago, y la mora sale de lateFee",()=>{
-  const u=simulate({...base,months:0,grace:"",mode:"UNICO"});
-  assert.equal(u.rows.length,1);assert.equal(u.rows[0].dueDate,"2026-08-05");assert.equal(u.initialDays,28);
-  assert.equal(u.rows[0].interest,"28.56");assert.equal(u.rows[0].payment,"2028.56");assert.equal(u.totals.interest,"28.56");
-  assert.equal(u.rows[0].principal,"2000.00");assert.equal(u.rows[0].closing,"0.00");assert.equal(u.totals.payments,sum([u.totals.principal,u.totals.cashInterest]));
-  assert.equal(u.initialBalance,"2000.00");assert.equal(u.initialBalance,money(base.amount));
-  const c=credit({...base,months:0,grace:"",mode:"UNICO"});
-  assert.equal(statement(c,"2026-07-30").outstanding,"2000.00");
-  assert.equal(statement(c,"2026-08-05").rows[0].pending,"2028.56");
-  assert.equal(statement(c,"2026-08-15").rows[0].lateFee,lateFee("2028.56","2026-08-05","2026-08-15").amount);
-  c.payments.push({installmentNumber:1,paidDate:"2026-08-05",lateFee:"0.00",interest:"28.56",principal:"2000.00",total:"2028.56"});
-  assert.equal(statement(c,"2026-08-05").outstanding,"0.00");
-  for(const patch of [{months:1},{grace:"SS"},{rateSteps:[{from:2,tea:"0.2"}]}])assert.throws(()=>simulate({...base,months:0,grace:"",mode:"UNICO",...patch} as CreditInput),RuleError);
-  assert.throws(()=>simulate({...base,mode:"OTRO" as never}),RuleError);
+test("barrido de política: en 6 150 combinaciones todas las cuotas que amortizan son idénticas y el saldo cierra en 0.00",()=>{
+  let worst=new D(0);
+  for(let a=1000;a<=5000;a+=100)for(const tea of ["0.15","0.175","0.20","0.225","0.25"])for(let months=1;months<=5;months++)for(const frequency of ["MENSUAL","QUINCENAL"] as const){
+    const n=months*(frequency==="MENSUAL"?1:2);
+    for(const grace of ["S".repeat(n),n>1?"T"+"S".repeat(n-1):"S",n>1?"P"+"S".repeat(n-1):"S"]){
+      const s=simulate({...base,amount:String(a),tea,months,frequency,grace}),last=s.rows.at(-1)!;
+      const i=effectiveRate(tea,frequency==="MENSUAL"?30:15);
+      assert.ok(s.rows.filter(r=>r.grace==="S").every(r=>r.payment===s.ordinaryPayment));
+      assert.equal(last.closing,"0.00");assert.equal(last.principal,last.opening);
+      assert.equal(s.rows[0].opening,money(a));
+      assert.equal(s.totals.payments,sum([s.totals.principal,s.totals.cashInterest]));
+      const drift=new D(last.interest).minus(money(new D(last.opening).mul(i))).abs();
+      if(drift.gt(worst))worst=drift;
+    }
+  }
+  // Céntimos que deja el redondeo de la cuota y de cada interés: en 10 quincenas llega a 0.07 en pocos casos.
+  assert.ok(worst.lte("0.10"),"ajuste máximo "+worst.toString());
 });
 test("el listado de corte ordena por cliente y fecha de compra, y separa por día de corte",()=>{
   const a=credit({...base,purchaseDate:"2026-07-08"}),b={...credit({...base,purchaseDate:"2026-06-20",cutDay:10,payDay:20,amount:"1500"}),clientName:"Zeta",id:"b"},c={...credit({...base,purchaseDate:"2026-06-10"}),clientName:"Alfa",id:"c"};
@@ -188,9 +189,9 @@ test("el simulador reproduce los atrasos reales de los tres casos del informe (f
   // Mismos índices de atraso que los pagos de la base de demostración.
   const late=[{1:5},{4:5,6:12},{3:3}] as Record<number,number>[];
   const expected=[
-    {total:"4.28",rows:[[2,"2026-09-05","2026-09-10","4.28"]]},
-    {total:"10.46",rows:[[5,"2026-07-20","2026-07-25","3.07"],[7,"2026-08-20","2026-09-01","7.39"]]},
-    {total:"0.97",rows:[[4,"2026-09-05","2026-09-08","0.97"]]}
+    {total:"4.22",rows:[[2,"2026-09-05","2026-09-10","4.22"]]},
+    {total:"10.22",rows:[[5,"2026-07-20","2026-07-25","3.00"],[7,"2026-08-20","2026-09-01","7.22"]]},
+    {total:"0.96",rows:[[4,"2026-09-05","2026-09-08","0.96"]]}
   ];
   cases.forEach((input,i)=>{
     const n=input.months*2,r=scenario(input,Array.from({length:n},(_,k)=>late[i][k]??0),"0.35");

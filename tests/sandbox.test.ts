@@ -29,14 +29,15 @@ test('ediciones de cuota, interés, amortización y saldo propagan y concilian',
     assert.equal(changed.rows.at(-1)!.closing,'0.00');
   }
 });
-test('una modificación de la TEA recalcula todo el cronograma y se rechazan los tramos',()=>{
+test('una modificación de la TEA recalcula todo el cronograma y no se edita la tasa por fila',()=>{
   const original=sandbox(input,delays,'0.35');
   const updated=sandbox({...input,tea:'0.18'},delays,'0.35');
   assert.ok(updated.rows.every(row=>row.tea==='0.180000000000'));
   assert.ok(updated.rows.every(row=>row.teq===updated.schedule.teq));
   assert.notEqual(updated.rows[0].payment,original.rows[0].payment);
   assert.equal(updated.rows.at(-1)!.closing,'0.00');
-  assert.throws(()=>sandbox({...input,rateSteps:[{from:4,tea:'0.18'}]},delays,'0.35'),/TEA general/);
+  assert.throws(()=>sandbox(input,delays,'0.35',{3:{tea:'0.18'} as never}),/TEA general/);
+  assert.equal(new Set(updated.rows.map(row=>row.payment)).size,1);
 });
 test('mora editable se suma a la cuota y el total puede determinar la cuota base',()=>{
   const m=reconciles({1:{lateFee:'25'}});
@@ -46,7 +47,7 @@ test('mora editable se suma a la cuota y el total puede determinar la cuota base
   assert.equal(sandbox(input,Array(6).fill(0),'0.35').totals.lateFee,'0.00');
   assert.ok(new D(m.totals.lateFee).gt(0));
 });
-test('vencimientos arrastran el desfase y pagos tardíos arrastran las fechas posteriores',()=>{
+test('vencimientos arrastran el cambio de fecha y pagos tardíos arrastran las fechas posteriores',()=>{
   const old=sandbox(input,delays,'0.35');
   const shifted=reconciles({1:{dueDate:'2026-09-07'}});
   assert.equal(shifted.rows[2].dueDate,'2026-09-22');

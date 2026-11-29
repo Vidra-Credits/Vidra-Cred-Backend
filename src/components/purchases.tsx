@@ -2,12 +2,12 @@
 
 import {useEffect,useRef,useState} from "react";
 import {ArrowRight,Check,Eye} from "lucide-react";
-import {D,POLICY,creditLine,today,type SaleMode} from "@/lib/finance";
+import {D,POLICY,creditLine,today} from "@/lib/finance";
 import type {Quote} from "@/lib/service";
 import {QuoteSummary,Values} from "./credit-views";
 import {EditForm,ProductCard} from "./management";
 import {api,Badge,date,Empty,errorMessage,Field,fmt,Modal,Notice,PageTitle,rate,textValue,useErrorFocus,useReplayKey,useSubmission,type ApiError} from "./ui";
-import {saleModeLabels,type ClientRow,type Data,type Go,type Notify,type PackageRow,type Refresh,type RequestRow,type StoreRow} from "./workspace-types";
+import {type ClientRow,type Data,type Go,type Notify,type PackageRow,type Refresh,type RequestRow,type StoreRow} from "./workspace-types";
 
 function ApprovalStatus({client}:{client:ClientRow}) {
   if(client.approval==="APROBADO")return null;
@@ -42,28 +42,20 @@ export function Catalog({data,refresh,notify,go}:{data:Data;refresh:Refresh;noti
   </div>;
 }
 
-function QuoteFields({product,mode,months,maxMonths,setMode,setMonths,error}:{product:PackageRow;mode:SaleMode;months:number;maxMonths:number;setMode:(mode:SaleMode)=>void;setMonths:(months:number)=>void;error:ApiError|null}) {
-  return <>
-    {product.sale_mode==="AMBOS"?<Field label="Modalidad de pago" hint="El pago único vence en la fecha pactada." error={error}>
-      <select name="mode" value={mode} onChange={e=>setMode(e.target.value as SaleMode)}>
-        <option value="CUOTAS">Cuotas mensuales</option><option value="UNICO">Pago único</option>
-      </select>
-    </Field>:<p className="muted">{saleModeLabels[product.sale_mode]}</p>}
-    {mode==="CUOTAS"&&<Field label="Plazo" error={error}>
-      <select name="months" value={months} onChange={e=>setMonths(Number(e.target.value))}>
-        {Array.from({length:maxMonths},(_,i)=>i+1).map(n=><option value={n} key={n}>{n} {n===1?"mes":"meses"}</option>)}
-      </select>
-    </Field>}
-  </>;
+function TermField({months,maxMonths,setMonths,error}:{months:number;maxMonths:number;setMonths:(months:number)=>void;error:ApiError|null}) {
+  return <Field label="Plazo" hint="Cuotas mensuales iguales." error={error}>
+    <select name="months" value={months} onChange={e=>setMonths(Number(e.target.value))}>
+      {Array.from({length:maxMonths},(_,i)=>i+1).map(n=><option value={n} key={n}>{n} {n===1?"cuota mensual":"cuotas mensuales"}</option>)}
+    </select>
+  </Field>;
 }
 
 function RequestModal({client,product,onClose,onDone}:{client:ClientRow;product:PackageRow;onClose:()=>void;onDone:()=>Promise<void>}) {
-  const [mode,setMode]=useState<SaleMode>("CUOTAS"),[months,setMonths]=useState(1),[quote,setQuote]=useState<Quote|null>(null);
+  const [months,setMonths]=useState(1),[quote,setQuote]=useState<Quote|null>(null);
   const [error,setError]=useState<ApiError|null>(null),submission=useSubmission(),key=useReplayKey(),region=useErrorFocus(error,submission.busy);
   const summary=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(quote)summary.current?.focus();},[quote]);
-  const effective=product.sale_mode==="AMBOS"?mode:product.sale_mode,single=effective==="UNICO";
-  const payload={packageId:product.id,mode:effective,months:single?0:months,frequency:"MENSUAL",grace:single?"":"S".repeat(months)};
+  const payload={packageId:product.id,months,frequency:"MENSUAL",grace:"S".repeat(months)};
   function change(action:()=>void){action();setQuote(null);setError(null);}
   return <Modal wide={!!quote} title={product.name} onClose={onClose} busy={submission.busy}>
     <div className="modal-body" ref={region}>
@@ -86,8 +78,7 @@ function RequestModal({client,product,onClose,onDone}:{client:ClientRow;product:
       }}>
         <Notice error={error}/>
         {!quote?<fieldset className="form-stack" disabled={submission.busy}>
-          <QuoteFields product={product} mode={effective} months={months} maxMonths={client.max_months}
-            setMode={v=>change(()=>setMode(v))} setMonths={v=>change(()=>setMonths(v))} error={error}/>
+          <TermField months={months} maxMonths={client.max_months} setMonths={v=>change(()=>setMonths(v))} error={error}/>
           <button className="primary full"><Eye size={17}/> {submission.busy?"Calculando…":"Ver cotización"}</button>
         </fieldset>:<>
           <div aria-live="polite" tabIndex={-1} ref={summary}><QuoteSummary schedule={quote.schedule}/></div>
@@ -106,14 +97,13 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
   const [clientId,setClientId]=useState(eligible[0]?.id??""),client=eligible.find(c=>c.id===clientId);
   const products=data.packages.filter(p=>p.active&&p.currency===client?.currency);
   const [picked,setPicked]=useState(""),product=products.find(p=>p.id===picked)??(!picked?products[0]:undefined);
-  const [mode,setMode]=useState<SaleMode>("CUOTAS"),[purchaseDate,setPurchaseDate]=useState(today);
+  const [purchaseDate,setPurchaseDate]=useState(today);
   const [months,setMonths]=useState(1),[grace,setGrace]=useState("S");
   const [review,setReview]=useState<{quote:Quote;payload:Record<string,unknown>}|null>(null),[error,setError]=useState<ApiError|null>(null);
   const quote=review?.quote;
   const submission=useSubmission(),key=useReplayKey(),region=useErrorFocus(error,submission.busy);
   const summary=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(quote)summary.current?.focus();},[quote]);
-  const effective=product?.sale_mode==="UNICO"?"UNICO":product?.sale_mode==="CUOTAS"?"CUOTAS":mode,single=effective==="UNICO";
   const line=client?creditLine(client.credit_limit,data.credits.filter(c=>c.clientId===client.id),today()):null;
   function change(action:()=>void){action();setReview(null);setError(null);}
   function term(n:number){setMonths(n);setGrace("S".repeat(n));}
@@ -129,8 +119,7 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
             void submission.run(async()=>{
               setError(null);
               try {
-                const payload={storeId:store.id,clientId,packageId:product?.id,purchaseDate,mode:effective,frequency:"MENSUAL",
-                  months:single?0:months,grace:single?"":grace,rateSteps:[]};
+                const payload={storeId:store.id,clientId,packageId:product?.id,purchaseDate,frequency:"MENSUAL",months,grace};
                 if(!review){setReview({quote:await api<Quote>("simulate",payload),payload});return;}
                 const request={...review.payload,previewFingerprint:review.quote.fingerprint};
                 const result=await api<{id:string}>("credits",{...request,idempotencyKey:key(request)});
@@ -157,8 +146,8 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
               <Field label="Fecha de compra" hint="Empieza en la fecha actual de Lima. Puede registrar una compra anterior." error={error}>
                 <input name="purchaseDate" type="date" required min="1900-01-01" max={today()} value={purchaseDate} onChange={e=>change(()=>setPurchaseDate(e.target.value))}/>
               </Field>
-              {product&&client&&<QuoteFields product={product} mode={effective} months={months} maxMonths={client.max_months} setMode={m=>change(()=>setMode(m))} setMonths={n=>change(()=>term(n))} error={error}/>}
-              {!single&&product&&<details className="advanced"><summary>Condiciones avanzadas</summary>
+              {product&&client&&<TermField months={months} maxMonths={client.max_months} setMonths={n=>change(()=>term(n))} error={error}/>}
+              {product&&<details className="advanced"><summary>Condiciones avanzadas</summary>
                 <div className="form-stack">
                   <Field label="Gracia por cuota" hint={`${months} letras. T = total, P = parcial, S = sin gracia. Termine con al menos una S.`} error={error}>
                     <input name="grace" required maxLength={months} className="mono" value={grace} onChange={e=>change(()=>setGrace(e.target.value.toUpperCase()))}/>
@@ -246,7 +235,7 @@ export function Requests({data,refresh,notify,go,selected}:{data:Data;refresh:Re
       <div className="card-head"><h2>{client?"Compras solicitadas":"Solicitudes de compra"}</h2><small>{data.requests.length} {data.requests.length===1?"solicitud":"solicitudes"}</small></div>
       {data.requests.length?<div className="record-list">{data.requests.map(r=><article className="record request-record" key={r.id}>
         <div><strong>{r.package_name}</strong><small>{!client&&r.client_name+" · "}{date(r.purchase_date)}</small></div>
-        <div><b className="mono">{fmt(r.amount,r.currency)}</b><small>{r.mode==="UNICO"?"Pago único":`${r.months} ${r.months===1?"mes":"meses"}`}</small></div>
+        <div><b className="mono">{fmt(r.amount,r.currency)}</b><small>{r.months} {r.months===1?"cuota mensual":"cuotas mensuales"}</small></div>
         <div><Badge status={r.status}/>{r.note&&<small>{r.note}</small>}{r.status==="PENDIENTE"&&r.review_issue&&<small>{r.review_issue}</small>}</div>
         <div className="row-actions">
           <button className={r.status==="PENDIENTE"&&!client?"secondary":"text-button"} onClick={()=>go("solicitudes",r.id)}>{r.status==="PENDIENTE"&&!client?"Revisar solicitud":"Ver solicitud"}</button>

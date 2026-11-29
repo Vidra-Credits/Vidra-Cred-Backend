@@ -2,7 +2,7 @@
 
 import {Fragment,useId,useState} from "react";
 import {RotateCcw} from "lucide-react";
-import {periodDays,periodLabel,sum} from "@/lib/finance";
+import {D,periodDays,periodLabel,sum} from "@/lib/finance";
 import {type sandbox,type CellEdit,type Driver,type SandboxEdits} from "@/lib/sandbox";
 import {num,rate} from "./ui";
 
@@ -43,7 +43,7 @@ export function SandboxTable({result,edits,adjustedDelays,issue,onCommit,onDisca
   const {schedule}=result,period=periodLabel(schedule.input.frequency);
   const [resets,setResets]=useState<Record<number,number>>({});
   const [openRow,setOpenRow]=useState<number|null>(null);
-  const headings=["Vencimiento","Gracia","TEA %",period+" %",
+  const headings=["Vencimiento","Gracia",period+" %",
     "Saldo inicial","Interés","Cuota base","Capital","Saldo final","Fecha de pago","Días de atraso","Mora","Cuota total"];
   const displayRate=(value:string)=>rate(value).replace(" %","");
   const td=(label:string,content:React.ReactNode)=><td key={label} role="cell" data-label={label} data-empty={content==="—"||undefined}>{content}</td>;
@@ -79,9 +79,8 @@ export function SandboxTable({result,edits,adjustedDelays,issue,onCommit,onDisca
                 aria-invalid={!!issueAt("grace")} onChange={e=>onCommit(i,"grace",e.target.value)}>
                 <option value="S" title="Sin gracia">S</option><option value="T" title="Gracia total">T</option><option value="P" title="Gracia parcial">P</option>
               </select>)}
-              {td("TEA %",displayRate(r.tea!))}
               {td(period+" %",displayRate(r.teq!))}
-              {cell("opening","Saldo inicial",r.opening)}
+              {i===0?td("Saldo inicial",<span className="mono" title="Monto del escenario. Cámbielo en «Monto».">{r.opening}</span>):cell("opening","Saldo inicial",r.opening)}
               {cell("interest","Interés",r.interest)}
               {disabledFields?td("Cuota base",num(r.payment)):cell("payment","Cuota base",r.payment)}
               {disabledFields?td("Capital",num(r.principal)):cell("principal","Capital",r.principal)}
@@ -104,33 +103,39 @@ export function SandboxTable({result,edits,adjustedDelays,issue,onCommit,onDisca
         })}
       </tbody>
       <tfoot role="rowgroup"><tr role="row"><th scope="row" role="rowheader">Totales</th>
-        {totals(["—","—","—","—","—",
+        {totals(["—","—","—","—",
           num(result.totals.interest),num(result.totals.installments),num(sum(result.rows.map(r=>r.principal))),
           num(result.rows.at(-1)!.closing),"—","—",num(result.totals.lateFee),num(result.totals.totalPaid)])}
       </tr></tfoot>
     </table>
-    <p className="sheet-key">S amortiza · P solo paga interés · T capitaliza. El interés total incluye el desfase. ƒ muestra las fórmulas.</p>
+    <p className="sheet-key">S amortiza · P solo paga interés · T capitaliza. La última cuota ajusta el redondeo en su interés. ƒ muestra las fórmulas.</p>
   </div>;
 }
 
+/** Fracción sin ceros sobrantes: 0.200000000000 → 0.2. */
+const plain=(value:string)=>new D(value).toString();
+
 function RowFormulas({result,index}:{result:Result;index:number}) {
-  const r=result.rows[index],{edit,annuity}=result.calculations[index];
+  const r=result.rows[index],{edit,annuity,closing}=result.calculations[index];
   const frequency=result.schedule.input.frequency,period=periodLabel(frequency);
+  const adjusted=closing&&closing.computed!==r.interest;
   const interest=edit.driver==="interest"?`Ajuste manual de interés = ${r.interest}`
-    :`Interés = saldo inicial × tasa periódica = ${r.opening} × ${r.teq} = ${r.interest}`;
+    :`Interés${adjusted?" calculado":""} = saldo inicial × tasa periódica = ${r.opening} × ${r.teq} = ${closing?.computed??r.interest}`;
+  const adjustment=closing&&adjusted?`Última cuota: interés = cuota base − saldo inicial = ${r.payment} − ${r.opening} = ${r.interest} (ajuste de redondeo ${new D(r.interest).minus(closing.computed).toFixed(2)})`:null;
   const payment=edit.driver&&edit.driver!=="opening"&&edit.driver!=="interest"
     ?`Ajuste manual de ${driverNames[edit.driver].toLowerCase()} = ${edit.value}. Cuota base = ${r.payment}`
     :r.grace==="T"?"Gracia total. Cuota base = 0.00"
     :r.grace==="P"?`Gracia parcial. Cuota base = interés = ${r.interest}`
-    :annuity?`Cuota francesa del tramo de la cuota ${annuity.row} = ${annuity.opening} × ${annuity.growth} ÷ ${annuity.factor} = ${r.payment}`
+    :annuity?`Cuota francesa desde la cuota ${annuity.row} = ${annuity.opening} × ${annuity.growth} ÷ ${annuity.factor} = ${r.payment}`
     :`Cuota base = saldo inicial + interés = ${r.opening} + ${r.interest} = ${r.payment}`;
   const mora=edit.lateFee!==undefined?`Ajuste manual de mora = ${r.lateFee}`
-    :`Mora = ${r.payment} × ((1 + ${result.moraTea})^(${r.daysLate}/360) − 1) = ${r.lateFee}`;
+    :`Mora = ${r.payment} × ((1 + ${plain(result.moraTea)})^(${r.daysLate}/360) − 1) = ${r.lateFee}`;
   return <section className="row-formulas" aria-label={`Fórmulas de la cuota ${r.number}`}>
     <h3>Fórmulas de la cuota {r.number}</h3>
     <ul>
-      <li><code>{period} = (1 + {r.tea})^({periodDays(frequency)}/360) − 1 = {rate(r.teq!)}</code></li>
+      <li><code>{period} = (1 + {plain(r.tea!)})^({periodDays(frequency)}/360) − 1 = {rate(r.teq!)}</code></li>
       <li><code>{interest}</code></li><li><code>{payment}</code></li>
+      {adjustment&&<li><code>{adjustment}</code></li>}
       {r.grace==="T"?<li><code>Saldo final = {r.opening} + {r.capitalized} = {r.closing}</code></li>:<>
         <li><code>Capital = cuota base − interés = {r.payment} − {r.interest} = {r.principal}</code></li>
         <li><code>Saldo final = {r.opening} − {r.principal} = {r.closing}</code></li>

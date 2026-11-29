@@ -114,7 +114,7 @@ async function handle(req:NextRequest,context:{params:Promise<{path:string[]}>})
     if(path==="simulate"&&req.method==="POST") {
       const body=await req.json();
       // El cliente solo cotiza para sí mismo y con la fecha de hoy.
-      const input=quoteSchema.parse(actor.role==="CLIENTE"?{...body,storeId:actor.storeId,clientId:actor.clientId,purchaseDate:today(),frequency:"MENSUAL",rateSteps:[]}:body);
+      const input=quoteSchema.parse(actor.role==="CLIENTE"?{...body,storeId:actor.storeId,clientId:actor.clientId,purchaseDate:today(),frequency:"MENSUAL"}:body);
       return NextResponse.json(await getQuote(pool,actor,input));
     }
     if(path==="requests"&&req.method==="POST")return NextResponse.json(await createRequest(actor,await req.json()),{status:201});

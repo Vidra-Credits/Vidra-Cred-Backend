@@ -14,7 +14,7 @@ test("HTTP: página, sesión local, permisos, validación del servidor y cierre 
   const header=login.headers.get("set-cookie")!;assert.match(header,/HttpOnly/i);assert.match(header,/SameSite=strict/i);const cookie=header.split(";")[0];
   const data=await (await request("/api/bootstrap",undefined,cookie)).json();assert.equal(data.actor.role,"NEGOCIO");assert.ok(data.credits.length>=4);
   const input={storeId:IDS.store,clientId:IDS.nutra,packageId:IDS.goteros,purchaseDate:"2026-07-08",months:1,grace:"S"};
-  const q=await request("/api/simulate",input,cookie);assert.equal(q.status,200);assert.equal((await q.json()).schedule.initialBalance,"2028.56");
+  const q=await request("/api/simulate",input,cookie);assert.equal(q.status,200);const qs=(await q.json()).schedule;assert.equal(qs.rows[0].opening,"2000.00");assert.equal(qs.rows[0].payment,"2030.62");assert.equal(qs.initialBalance,undefined);
   assert.equal((await request("/api/simulate",{...input,storeId:IDS.otherStore},cookie)).status,404);
   assert.equal((await request("/api/simulate",{...input,months:6,grace:"SSSSSSSSSSSS"},cookie)).status,422);
   assert.equal((await request("/api/simulate",input,cookie,"https://origen-no-autorizado.test")).status,403);

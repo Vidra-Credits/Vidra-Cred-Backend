@@ -41,13 +41,13 @@ test("las vistas con datos PostgreSQL presentan recorridos y valores financieros
       assert.doesNotMatch(markup,/>NaN<|>undefined</);
       return markup;
     });
-    for(const text of ["728.53","4,515.16","Pago recibido","Días de atraso","Saldo inicial","TEQ","25.0000000"])
+    for(const text of ["711.58","4,410.06","Pago recibido","Días de atraso","Saldo inicial","TEQ","0.9341","718.22"])
       assert.ok(html[6].includes(text),text);
     for(const label of ["Por cobrar en PEN","Por cobrar en USD","Intereses por mora"])
       assert.ok(html[8].includes(label),label);
     assert.doesNotMatch(html[10],/quincenal/i);
-    for(const label of ["Monto (S/)","TEA compensatoria (%)","TEA moratoria (%)","Fecha de compra","Día de corte","Día de pago","12 meses","Ingrese el monto, las tasas y el calendario"])
+    for(const label of ["Monto (S/)","TEA (%)","TEA moratoria (%)","Fecha de compra","Día de corte","Día de pago","12 meses","Ingrese el monto, las tasas y el calendario"])
       assert.ok(html[15].includes(label),label);
-    assert.doesNotMatch(html[15],/Caso de ejemplo|TNA|Modalidad|Moneda|Pago único|type="number"|type="checkbox"|<table\b/);
+    assert.doesNotMatch(html[15],/Caso de ejemplo|TNA|Modalidad|Moneda|Pago único|compensator|type="number"|type="checkbox"|<table\b/);
   } finally {await pool.end();}
 });

@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from "node:crypto";
 import {z} from "zod";
 import {pool,transaction,type DB} from "./db";
-import {D,money,simulate,statement,creditLine,lateFee,today,dateOnly,decimalInput,validateMoratoryRate,POLICY,RuleError,type Credit,type Payment,type Schedule} from "./finance";
+import {D,money,simulate,statement,creditLine,lateFee,today,dateOnly,decimalInput,validateMoratoryRate,POLICY,RuleError,type Credit,type Schedule} from "./finance";
 import {legalReference} from "./legal";
 import {type Actor,requireRole,requireStore,audit,hashPassword} from "./security";
 import {readProductImage,type ProductImage} from "./product-image";

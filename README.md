@@ -49,7 +49,10 @@ Las nuevas ventas en cuotas usan frecuencia mensual. Los contratos históricos c
 
 ## Comprobar
 
+Las pruebas se ejecutan fuera de Docker y necesitan Node.js 22 o superior y el archivo `.env`:
+
 ```powershell
+npm ci
 npm run verify
 npm run test:views
 $env:TEST_ORIGIN = "http://localhost:3001"
@@ -58,11 +61,8 @@ npm run test:http
 
 Ejecute HTTP contra una instancia de prueba. El conjunto de integración crea su propia base temporal en el PostgreSQL configurado. Para apuntar el resto de pruebas a la demostración, configure `DATABASE_URL` con su puerto antes de ejecutarlas.
 
-Los CSV y JSON de [casos](docs) se regeneran con `npx tsx scripts/export-monthly-cases.ts`, `npx tsx scripts/export-extra-cases.ts` y `npx tsx --env-file=.env scripts/export-cases.ts`. Ejecute la exportación histórica sobre la base ficticia.
+Los CSV y JSON de [casos](docs) se regeneran con `npx tsx scripts/export-monthly-cases.ts` y `npx tsx --env-file=.env scripts/export-cases.ts`. Ejecute la exportación histórica sobre la base ficticia.
 
 ## Datos y respaldos
 
-PostgreSQL conserva los datos en el volumen de Docker. `docker compose stop` detiene el proyecto sin borrarlos. Los scripts `backup.ps1` y `restore.ps1` permiten respaldar y recuperar la base; los respaldos existentes se conservan en `backups`.
-
-
-
+PostgreSQL conserva los datos en el volumen de Docker. `docker compose stop` detiene el proyecto sin borrarlos. Los scripts `backup.ps1` y `restore.ps1` permiten respaldar y recuperar la base; los respaldos se guardan en `backups`.

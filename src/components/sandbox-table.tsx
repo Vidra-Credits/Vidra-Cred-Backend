@@ -4,7 +4,7 @@ import {Fragment,useId,useState} from "react";
 import {RotateCcw} from "lucide-react";
 import {periodDays,periodLabel,sum} from "@/lib/finance";
 import {type sandbox,type CellEdit,type Driver,type SandboxEdits} from "@/lib/sandbox";
-import {date,num,rate} from "./ui";
+import {num,rate} from "./ui";
 
 export type RowField=Driver|"dueDate"|"grace"|"paidDate"|"lateFee"|"delay";
 export type RowIssue={index:number;field:RowField;message:string};

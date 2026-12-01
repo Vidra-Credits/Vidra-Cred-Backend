@@ -67,7 +67,6 @@ export async function registerCredit(actor:Actor,raw:unknown) {
     await db.query("SELECT id FROM clients WHERE id=$1 AND store_id=$2 FOR UPDATE",[input.clientId,input.storeId]);
     const existing=await db.query("SELECT id,store_id,client_id,package_id,purchase_date,months,snapshot FROM credits WHERE idempotency_key=$1",[input.idempotencyKey]);
     if(existing.rows[0]) {const e=existing.rows[0];if(e.store_id!==input.storeId||e.client_id!==input.clientId||e.package_id!==input.packageId||e.purchase_date!==input.purchaseDate||e.months!==input.months||e.snapshot.schedule.input.grace!==input.grace||(e.snapshot.schedule.input.frequency??"QUINCENAL")!==input.frequency)throw new RuleError("La clave ya se utilizó para otra solicitud.","general",409);return {id:e.id,replayed:true};}
-    if(input.frequency!=="MENSUAL")throw new RuleError("Las ventas nuevas usan frecuencia mensual.","frequency");
     const quote=await getQuote(db,actor,input,true);
     if(quote.fingerprint!==input.previewFingerprint)throw new RuleError("Las condiciones cambiaron. Genere una nueva vista previa.","previewFingerprint",409);
     const id=await insertCredit(db,actor,input,quote.schedule,quote.packageName,input.idempotencyKey);

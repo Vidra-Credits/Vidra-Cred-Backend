@@ -116,7 +116,7 @@ export function Clients({data,asOf,refresh,notify,go,selected}:{data:Data;asOf:s
             <input name="tea" type="number" min={15} max={25} step="any" required defaultValue={new D(client?.tea??"0.20").mul(100).toString()}/>
           </Field>
           <Field label="Línea asignada" hint="Entre 1 000 y 1 000 000 en la moneda elegida." error={err}><input required name="creditLimit" type="number" min={1000} max={1000000} step="0.01" defaultValue={client?.credit_limit??"5000"}/></Field>
-          <Field label="Plazo máximo" hint="Cantidad máxima de cuotas mensuales." error={err}><select name="maxMonths" defaultValue={client?.max_months??5}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n} {n===1?"mes":"meses"}</option>)}</select></Field>
+          <Field label="Plazo máximo" hint="Duración máxima del crédito en meses." error={err}><select name="maxMonths" defaultValue={client?.max_months??5}>{[1,2,3,4,5].map(n=><option key={n} value={n}>{n} {n===1?"mes":"meses"}</option>)}</select></Field>
           <Field label="Estado de la cuenta" hint="Aprobada habilita las compras a crédito." error={err}><select name="approval" defaultValue={client?.approval??"APROBADO"}><option value="PENDIENTE">En revisión</option><option value="APROBADO">Aprobada</option><option value="RECHAZADO">Rechazada</option></select></Field>
         </div>
         <details className="advanced"><summary>Condiciones avanzadas</summary>

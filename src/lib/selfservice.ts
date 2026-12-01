@@ -4,7 +4,7 @@ import {z} from "zod";
 import {pool,transaction,type DB} from "./db";
 import {today,RuleError} from "./finance";
 import {type Actor,requireRole,requireStore,audit,hashPassword,verifyPassword,actorFromRow} from "./security";
-import {fingerprintSchema,getQuote,insertCredit,type QuoteInput,type QuoteSnapshot} from "./service";
+import {fingerprintSchema,getQuote,insertCredit,quoteSchema,type QuoteInput,type QuoteSnapshot} from "./service";
 
 const uuid=z.string().uuid();
 export const MAX_PENDING_REQUESTS=3;
@@ -16,7 +16,7 @@ export const registerSchema=z.object({
   phone:z.string().trim().max(20).default(""),email:z.email("Escriba un correo válido.").max(120),password:z.string().min(10,"La contraseña debe tener al menos 10 caracteres.").max(128),
   currency:z.enum(["PEN","USD"]),idempotencyKey:uuid.optional()
 }).strict();
-export const requestSchema=z.object({packageId:uuid,frequency:z.literal("MENSUAL").default("MENSUAL"),months:z.number().int(),grace:z.string().max(10),previewFingerprint:fingerprintSchema,idempotencyKey:uuid}).strict();
+export const requestSchema=quoteSchema.pick({packageId:true,frequency:true,months:true,grace:true}).extend({previewFingerprint:fingerprintSchema,idempotencyKey:uuid});
 export const resolveSchema=z.object({id:uuid,action:z.enum(["aprobar","rechazar"]),note:z.string().trim().max(300).default(""),previewFingerprint:fingerprintSchema.optional(),idempotencyKey:uuid.optional()}).strict();
 export const cancelSchema=z.object({id:uuid}).strict();
 

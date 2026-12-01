@@ -2,7 +2,7 @@
 
 import {useEffect,useRef,useState} from "react";
 import {ArrowRight,Check,Eye} from "lucide-react";
-import {D,POLICY,creditLine,today} from "@/lib/finance";
+import {D,POLICY,creditLine,periodsPerMonth,today,type Frequency} from "@/lib/finance";
 import type {Quote} from "@/lib/service";
 import {QuoteSummary,Values} from "./credit-views";
 import {EditForm,ProductCard} from "./management";
@@ -42,20 +42,37 @@ export function Catalog({data,refresh,notify,go}:{data:Data;refresh:Refresh;noti
   </div>;
 }
 
-function TermField({months,maxMonths,setMonths,error}:{months:number;maxMonths:number;setMonths:(months:number)=>void;error:ApiError|null}) {
-  return <Field label="Plazo" hint="Cuotas mensuales iguales." error={error}>
-    <select name="months" value={months} onChange={e=>setMonths(Number(e.target.value))}>
-      {Array.from({length:maxMonths},(_,i)=>i+1).map(n=><option value={n} key={n}>{n} {n===1?"cuota mensual":"cuotas mensuales"}</option>)}
-    </select>
-  </Field>;
+function installmentLabel(months:number,frequency:Frequency) {
+  const count=months*periodsPerMonth(frequency);
+  if(count===1)return "1 cuota mensual";
+  return `${count} cuotas ${frequency==="MENSUAL"?"mensuales":"quincenales"}`;
+}
+
+function TermFields({months,maxMonths,frequency,onChange,error}:{
+  months:number;maxMonths:number;frequency:Frequency;onChange:(months:number,frequency:Frequency)=>void;error:ApiError|null
+}) {
+  return <>
+    <Field label="Frecuencia de pago" error={error}>
+      <select name="frequency" value={frequency} onChange={e=>onChange(months,e.target.value as Frequency)}>
+        <option value="QUINCENAL">Quincenal</option>
+        <option value="MENSUAL">Mensual</option>
+      </select>
+    </Field>
+    <Field label="Plazo" error={error}>
+      <select name="months" value={months} onChange={e=>onChange(Number(e.target.value),frequency)}>
+        {Array.from({length:maxMonths},(_,i)=>i+1).map(n=><option value={n} key={n}>{n} {n===1?"mes":"meses"} · {installmentLabel(n,frequency)}</option>)}
+      </select>
+    </Field>
+  </>;
 }
 
 function RequestModal({client,product,onClose,onDone}:{client:ClientRow;product:PackageRow;onClose:()=>void;onDone:()=>Promise<void>}) {
   const [months,setMonths]=useState(1),[quote,setQuote]=useState<Quote|null>(null);
+  const [frequency,setFrequency]=useState<Frequency>("QUINCENAL");
   const [error,setError]=useState<ApiError|null>(null),submission=useSubmission(),key=useReplayKey(),region=useErrorFocus(error,submission.busy);
   const summary=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(quote)summary.current?.focus();},[quote]);
-  const payload={packageId:product.id,months,frequency:"MENSUAL",grace:"S".repeat(months)};
+  const payload={packageId:product.id,months,frequency,grace:"S".repeat(months*periodsPerMonth(frequency))};
   function change(action:()=>void){action();setQuote(null);setError(null);}
   return <Modal wide={!!quote} title={product.name} onClose={onClose} busy={submission.busy}>
     <div className="modal-body" ref={region}>
@@ -78,7 +95,7 @@ function RequestModal({client,product,onClose,onDone}:{client:ClientRow;product:
       }}>
         <Notice error={error}/>
         {!quote?<fieldset className="form-stack" disabled={submission.busy}>
-          <TermField months={months} maxMonths={client.max_months} setMonths={v=>change(()=>setMonths(v))} error={error}/>
+          <TermFields months={months} maxMonths={client.max_months} frequency={frequency} onChange={(n,next)=>change(()=>{setMonths(n);setFrequency(next);})} error={error}/>
           <button className="primary full"><Eye size={17}/> {submission.busy?"Calculando…":"Ver cotización"}</button>
         </fieldset>:<>
           <div aria-live="polite" tabIndex={-1} ref={summary}><QuoteSummary schedule={quote.schedule}/></div>
@@ -98,7 +115,9 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
   const products=data.packages.filter(p=>p.active&&p.currency===client?.currency);
   const [picked,setPicked]=useState(""),product=products.find(p=>p.id===picked)??(!picked?products[0]:undefined);
   const [purchaseDate,setPurchaseDate]=useState(today);
-  const [months,setMonths]=useState(1),[grace,setGrace]=useState("S");
+  const [months,setMonths]=useState(1),[frequency,setFrequency]=useState<Frequency>("QUINCENAL");
+  const installments=months*periodsPerMonth(frequency);
+  const [grace,setGrace]=useState("S".repeat(installments));
   const [review,setReview]=useState<{quote:Quote;payload:Record<string,unknown>}|null>(null),[error,setError]=useState<ApiError|null>(null);
   const quote=review?.quote;
   const submission=useSubmission(),key=useReplayKey(),region=useErrorFocus(error,submission.busy);
@@ -106,7 +125,9 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
   useEffect(()=>{if(quote)summary.current?.focus();},[quote]);
   const line=client?creditLine(client.credit_limit,data.credits.filter(c=>c.clientId===client.id),today()):null;
   function change(action:()=>void){action();setReview(null);setError(null);}
-  function term(n:number){setMonths(n);setGrace("S".repeat(n));}
+  function term(n:number,next:Frequency){
+    setMonths(n);setFrequency(next);setGrace("S".repeat(n*periodsPerMonth(next)));
+  }
   return <>
     <PageTitle title="Nueva venta"/>
     {!eligible.length?<section className="card"><Empty>Primero registre o apruebe a un cliente con línea de crédito.</Empty></section>:<div className={quote?"purchase-layout reviewed":"purchase-layout"}>
@@ -119,7 +140,7 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
             void submission.run(async()=>{
               setError(null);
               try {
-                const payload={storeId:store.id,clientId,packageId:product?.id,purchaseDate,frequency:"MENSUAL",months,grace};
+                const payload={storeId:store.id,clientId,packageId:product?.id,purchaseDate,frequency,months,grace};
                 if(!review){setReview({quote:await api<Quote>("simulate",payload),payload});return;}
                 const request={...review.payload,previewFingerprint:review.quote.fingerprint};
                 const result=await api<{id:string}>("credits",{...request,idempotencyKey:key(request)});
@@ -136,7 +157,7 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
                 <button className="secondary" type="button" onClick={()=>change(()=>{})} disabled={submission.busy}>Editar datos</button>
                 <button className="primary" disabled={submission.busy}>{submission.busy?"Registrando…":"Registrar crédito"}</button>
               </div></>:<fieldset className="form-stack" disabled={submission.busy}>
-              <Field label="Cliente" hint="Cuenta aprobada y activa." error={error}><select name="clientId" required value={client?.id??""} onChange={e=>change(()=>{setClientId(e.target.value);setPicked("");term(1);})}>
+              <Field label="Cliente" hint="Cuenta aprobada y activa." error={error}><select name="clientId" required value={client?.id??""} onChange={e=>change(()=>{setClientId(e.target.value);setPicked("");term(1,frequency);})}>
                 <option value="" disabled>Seleccione un cliente</option>{eligible.map(c=><option value={c.id} key={c.id}>{c.name} · {c.currency}</option>)}
               </select></Field>
               <Field label="Producto" hint="Productos disponibles en la moneda del cliente." error={error}><select name="packageId" required value={product?.id??""} onChange={e=>change(()=>setPicked(e.target.value))}>
@@ -146,11 +167,11 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
               <Field label="Fecha de compra" hint="Empieza en la fecha actual de Lima. Puede registrar una compra anterior." error={error}>
                 <input name="purchaseDate" type="date" required min="1900-01-01" max={today()} value={purchaseDate} onChange={e=>change(()=>setPurchaseDate(e.target.value))}/>
               </Field>
-              {product&&client&&<TermField months={months} maxMonths={client.max_months} setMonths={n=>change(()=>term(n))} error={error}/>}
+              {product&&client&&<TermFields months={months} maxMonths={client.max_months} frequency={frequency} onChange={(n,next)=>change(()=>term(n,next))} error={error}/>}
               {product&&<details className="advanced"><summary>Condiciones avanzadas</summary>
                 <div className="form-stack">
-                  <Field label="Gracia por cuota" hint={`${months} letras. T = total, P = parcial, S = sin gracia. Termine con al menos una S.`} error={error}>
-                    <input name="grace" required maxLength={months} className="mono" value={grace} onChange={e=>change(()=>setGrace(e.target.value.toUpperCase()))}/>
+                  <Field label="Gracia por cuota" hint={`${installments} letras. T = total, P = parcial, S = sin gracia. Termine con al menos una S.`} error={error}>
+                    <input name="grace" required maxLength={installments} className="mono" value={grace} onChange={e=>change(()=>setGrace(e.target.value.toUpperCase()))}/>
                   </Field>
                 </div>
               </details>}
@@ -235,7 +256,7 @@ export function Requests({data,refresh,notify,go,selected}:{data:Data;refresh:Re
       <div className="card-head"><h2>{client?"Compras solicitadas":"Solicitudes de compra"}</h2><small>{data.requests.length} {data.requests.length===1?"solicitud":"solicitudes"}</small></div>
       {data.requests.length?<div className="record-list">{data.requests.map(r=><article className="record request-record" key={r.id}>
         <div><strong>{r.package_name}</strong><small>{!client&&r.client_name+" · "}{date(r.purchase_date)}</small></div>
-        <div><b className="mono">{fmt(r.amount,r.currency)}</b><small>{r.months} {r.months===1?"cuota mensual":"cuotas mensuales"}</small></div>
+        <div><b className="mono">{fmt(r.amount,r.currency)}</b><small>{installmentLabel(r.months,r.frequency)}</small></div>
         <div><Badge status={r.status}/>{r.note&&<small>{r.note}</small>}{r.status==="PENDIENTE"&&r.review_issue&&<small>{r.review_issue}</small>}</div>
         <div className="row-actions">
           <button className={r.status==="PENDIENTE"&&!client?"secondary":"text-button"} onClick={()=>go("solicitudes",r.id)}>{r.status==="PENDIENTE"&&!client?"Revisar solicitud":"Ver solicitud"}</button>

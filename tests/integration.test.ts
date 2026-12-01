@@ -257,6 +257,15 @@ test("solicitud mensual conserva su frecuencia hasta la aprobación",async()=>{
   assert.equal(credit.schedule.input.frequency,"MENSUAL");assert.equal(credit.schedule.rows.length,3);
 });
 
+test("la tienda puede registrar directamente una venta quincenal",async()=>{
+  const person=await saveEntity(business,"clients",newClient({document:"20512345902",cutDay:20,payDay:26}));
+  const input={storeId:IDS.store,clientId:person.id,packageId:IDS.goteros,purchaseDate:"2026-06-15",months:3,grace:"TPSSSS",frequency:"QUINCENAL" as const};
+  const {fingerprint,schedule}=await getQuote(pool,business,input);
+  assert.deepEqual(schedule.rows.map(row=>row.dueDate),["2026-07-11","2026-07-26","2026-08-11","2026-08-26","2026-09-11","2026-09-26"]);
+  const {id}=await registerCredit(business,{...input,previewFingerprint:fingerprint,idempotencyKey:randomUUID()});
+  assert.deepEqual((await loadCredits(pool,IDS.store,person.id)).find(credit=>credit.id===id)?.schedule,schedule);
+});
+
 test("cotización: huella obligatoria, rechazo de cambios y reintentos de la misma aprobación",async()=>{
   const customerInput=()=>quoted(customer,IDS.goteros,2);
   const product={id:IDS.goteros,storeId:IDS.store,name:"Goteros ámbar de 50 ml",detail:"Producto de prueba",

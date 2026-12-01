@@ -97,12 +97,17 @@ test("HTTP: cotización persistida, crédito compartido y simulador con sesión 
     return res.headers.get("set-cookie")!.split(";")[0];
   }
   const [client,shop,other,system]=await Promise.all(["cliente","tienda","aurora","sistema"].map(login));
-  const config={packageId:IDS.goteros,months:2,grace:"SS",frequency:"MENSUAL"};
+  const config={packageId:IDS.goteros,months:2,grace:"SSSS",frequency:"QUINCENAL"};
+  assert.equal((await request("/api/simulate",{...config,frequency:"SEMANAL"},client)).status,422);
   const quoteResponse=await request("/api/simulate",config,client);
   assert.equal(quoteResponse.status,200);
   const {fingerprint,schedule}=await quoteResponse.json();
+  assert.equal(schedule.input.frequency,"QUINCENAL");
+  assert.equal(schedule.rows.length,4);
+  assert.equal(schedule.rows.at(-1).closing,"0.00");
   const payload={...config,previewFingerprint:fingerprint,idempotencyKey:crypto.randomUUID()};
   assert.equal((await request("/api/requests",{...payload,previewFingerprint:undefined},client)).status,422);
+  assert.equal((await request("/api/requests",{...payload,frequency:"MENSUAL",grace:"SS"},client)).status,409);
   const sent=await request("/api/requests",payload,client);
   assert.equal(sent.status,201);const {id}=await sent.json();
   assert.equal((await (await request("/api/requests",payload,client)).json()).id,id);
@@ -112,6 +117,7 @@ test("HTTP: cotización persistida, crédito compartido y simulador con sesión 
   for(const cookie of [client,shop]) {
     const data=await (await request("/api/bootstrap",undefined,cookie)).json();
     assert.equal(data.requests.find((r:{id:string})=>r.id===id).credit_id,creditId);
+    assert.equal(data.requests.find((r:{id:string})=>r.id===id).frequency,"QUINCENAL");
     assert.deepEqual(data.credits.find((c:{id:string})=>c.id===creditId).schedule,schedule);
   }
   const simulator=await fetch(base+"/simulador",{headers:{Cookie:system},redirect:"manual"});

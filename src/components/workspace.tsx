@@ -101,8 +101,7 @@ export default function Workspace() {
     return()=>clearTimeout(timeout);
   },[toast]);
   const screen=data?safeView(data,route):undefined;
-  const liveView=(screen==="solicitudes"&&!route.id)||screen==="portal"
-    ||(screen==="cronograma"&&data?.actor.role==="CLIENTE");
+  const liveView=data?.actor.role==="CLIENTE"||(screen==="solicitudes"&&!route.id);
   useEffect(()=>{
     if(!liveView)return;
     function refreshVisibleView() {
@@ -161,7 +160,9 @@ export default function Workspace() {
   const systemHome=system&&(screen==="tiendas"||!store||(screen==="guia"&&!route.store));
   const nav=client?clientNav:systemHome?systemNav:shopNav;
   const active=screen==="corte"||screen==="pagos"?"cronograma":screen==="compra"?"panel":client&&screen==="cronograma"?"portal":screen;
-  const pending=data.requests.filter(r=>r.status==="PENDIENTE").length+(client?0:data.clients.filter(c=>c.active&&c.approval==="PENDIENTE").length);
+  const counteroffers=client?data.requests.filter(r=>r.status==="CONTRAOFERTA"):[];
+  const pending=client?counteroffers.length:data.requests.filter(r=>r.status==="PENDIENTE").length+
+    data.clients.filter(c=>c.active&&c.approval==="PENDIENTE").length;
   const selected=screen===route.view?route.id:undefined,asOf=historical??today();
   const doneRefresh=()=>refresh();
   async function openStore(id:string) {
@@ -194,6 +195,9 @@ export default function Workspace() {
     <main id="contenido" className="workspace-main">
       {error&&<div className="connection"><Notice error={error}/><button className="secondary" onClick={()=>void refresh()}><RefreshCw size={16}/> Reintentar</button></div>}
       {actor.readOnly&&<p className="banner" role="status">Modo invitado · Consultas y simulación</p>}
+      {counteroffers.length>0&&!selected&&<button className="banner actionable" onClick={()=>go("solicitudes",counteroffers.length===1?counteroffers[0].id:undefined)}>
+        {counteroffers.length===1?"Tiene una contrapropuesta por revisar":`Tiene ${counteroffers.length} contrapropuestas por revisar`}
+      </button>}
       {["panel","clientes","cronograma","corte","portal"].includes(screen??"")&&<details className="history-filter" open={historical?true:undefined}>
         <summary><CalendarDays size={16}/> {historical?`Consulta al ${date(historical)}`:"Consultar una fecha histórica"}</summary>
         <div>
@@ -233,9 +237,9 @@ function Guide({role,go}:{role:Data["actor"]["role"];go:Go}) {
     <PageTitle title="Ayuda" subtitle={client?"Compras a crédito y vencimientos":system?"Administración de tiendas y simulación":"Ventas, aprobaciones y cobros"}/>
     <section className="card guide">
       <h2>{client?"Comprar desde el catálogo":system?"Administrar un comercio":"Atender una solicitud"}</h2>
-      {client?<ol><li>Consulte la línea disponible y busque un producto.</li><li>Elija la frecuencia y el plazo. Revise la cotización.</li><li>Envíe la solicitud. Abra el contrato desde Mis solicitudes al aprobarse.</li></ol>
+      {client?<ol><li>Consulte la línea disponible y busque un producto.</li><li>Elija la frecuencia, el plazo y la gracia por cuota. Revise la cotización y envíela a la tienda.</li><li>Revise Mis solicitudes. Si la tienda envía una contrapropuesta, acepte el nuevo cronograma para generar el crédito.</li></ol>
         :system?<ol><li>Registre el calendario de la tienda y las credenciales del administrador.</li><li>Abra la tienda para consultar su operación.</li><li>Abra el Simulador e ingrese las condiciones del crédito que quiera probar.</li></ol>
-        :<ol><li>Abra la cuenta nueva desde Solicitudes y defina la línea, tasa y plazo.</li><li>Revise la cotización de la compra antes de aprobarla.</li><li>Abra el crédito y registre el pago completo cuando venza la primera cuota pendiente.</li></ol>}
+        :<ol><li>Abra la cuenta nueva desde Solicitudes y defina la línea, tasa y plazo.</li><li>Revise la cotización y apruébela o cambie la gracia por cuota y envíe una contrapropuesta al cliente.</li><li>Abra el crédito y registre el pago completo cuando venza la primera cuota pendiente.</li></ol>}
       <button className="secondary" onClick={()=>go(client?"catalogo":system?"tiendas":"solicitudes")}>{client?"Ir al catálogo":system?"Ver tiendas":"Ver solicitudes"}</button>
     </section>
     <section className="card guide">

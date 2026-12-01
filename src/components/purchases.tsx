@@ -66,13 +66,31 @@ function TermFields({months,maxMonths,frequency,onChange,error}:{
   </>;
 }
 
+function GraceFields({value,onChange,disabled=false}:{value:string;onChange:(grace:string)=>void;disabled?:boolean}) {
+  return <fieldset className="form-stack" disabled={disabled}>
+    <legend>Gracia por cuota</legend>
+    {value.length===1?<p>Una compra de una sola cuota debe amortizar capital. Elija más cuotas para proponer gracia.</p>:<>
+      <p>La gracia se aplica a las primeras cuotas consecutivas. La última debe amortizar capital.</p>
+      <div className="form-grid">{Array.from(value,(grace,i)=><Field label={`Cuota ${i+1}`} key={i}>
+        <select value={grace} disabled={i===value.length-1}
+          onChange={e=>onChange(value.slice(0,i)+e.target.value+value.slice(i+1))}>
+          <option value="S">Sin gracia</option>
+          <option value="P">Parcial · paga intereses</option>
+          <option value="T">Total · capitaliza intereses</option>
+        </select>
+      </Field>)}</div>
+    </>}
+  </fieldset>;
+}
+
 function RequestModal({client,product,onClose,onDone}:{client:ClientRow;product:PackageRow;onClose:()=>void;onDone:()=>Promise<void>}) {
   const [months,setMonths]=useState(1),[quote,setQuote]=useState<Quote|null>(null);
   const [frequency,setFrequency]=useState<Frequency>("QUINCENAL");
+  const [grace,setGrace]=useState("SS");
   const [error,setError]=useState<ApiError|null>(null),submission=useSubmission(),key=useReplayKey(),region=useErrorFocus(error,submission.busy);
   const summary=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(quote)summary.current?.focus();},[quote]);
-  const payload={packageId:product.id,months,frequency,grace:"S".repeat(months*periodsPerMonth(frequency))};
+  const payload={packageId:product.id,months,frequency,grace};
   function change(action:()=>void){action();setQuote(null);setError(null);}
   return <Modal wide={!!quote} title={product.name} onClose={onClose} busy={submission.busy}>
     <div className="modal-body" ref={region}>
@@ -95,7 +113,10 @@ function RequestModal({client,product,onClose,onDone}:{client:ClientRow;product:
       }}>
         <Notice error={error}/>
         {!quote?<fieldset className="form-stack" disabled={submission.busy}>
-          <TermFields months={months} maxMonths={client.max_months} frequency={frequency} onChange={(n,next)=>change(()=>{setMonths(n);setFrequency(next);})} error={error}/>
+          <TermFields months={months} maxMonths={client.max_months} frequency={frequency} onChange={(n,next)=>change(()=>{
+            setMonths(n);setFrequency(next);setGrace("S".repeat(n*periodsPerMonth(next)));
+          })} error={error}/>
+          <GraceFields value={grace} onChange={value=>change(()=>setGrace(value))}/>
           <button className="primary full"><Eye size={17}/> {submission.busy?"Calculando…":"Ver cotización"}</button>
         </fieldset>:<>
           <div aria-live="polite" tabIndex={-1} ref={summary}><QuoteSummary schedule={quote.schedule}/></div>
@@ -170,9 +191,7 @@ export function Purchase({data,store,onDone}:{data:Data;store:StoreRow;onDone:(i
               {product&&client&&<TermFields months={months} maxMonths={client.max_months} frequency={frequency} onChange={(n,next)=>change(()=>term(n,next))} error={error}/>}
               {product&&<details className="advanced"><summary>Condiciones avanzadas</summary>
                 <div className="form-stack">
-                  <Field label="Gracia por cuota" hint={`${installments} letras. T = total, P = parcial, S = sin gracia. Termine con al menos una S.`} error={error}>
-                    <input name="grace" required maxLength={installments} className="mono" value={grace} onChange={e=>change(()=>setGrace(e.target.value.toUpperCase()))}/>
-                  </Field>
+                  <GraceFields value={grace} onChange={value=>change(()=>setGrace(value))}/>
                 </div>
               </details>}
               <button className="primary full" disabled={!client||!product}><Eye size={17}/> {submission.busy?"Calculando…":"Ver cotización"}</button>
@@ -196,8 +215,42 @@ function RequestDetail({request:r,client,readOnly,onClose,refresh,notify,go}:{
   request:RequestRow;client:boolean;readOnly:boolean;onClose:()=>void;refresh:Refresh;notify:Notify;go:Go;
 }) {
   const [preview,setPreview]=useState<Quote|null>(null),[error,setError]=useState<ApiError|null>(null),[reject,setReject]=useState(false);
+  const [grace,setGrace]=useState<string|null>(null),[offer,setOffer]=useState<Quote|null>(null);
   const submission=useSubmission(),key=useReplayKey(),region=useErrorFocus(error,submission.busy);
   const schedule=r.quote_snapshot?.schedule??preview?.schedule,pending=r.status==="PENDIENTE";
+  const waiting=r.status==="CONTRAOFERTA",counteroffer=r.counteroffer_snapshot;
+  const mayEdit=pending&&!client&&!readOnly;
+
+  function editGrace(value:string|null) {
+    setGrace(value);setOffer(null);setError(null);
+  }
+  async function prepareOffer() {
+    if(grace===null)return;
+    await submission.run(async()=>{
+      setError(null);
+      try {
+        if(!offer){setOffer(await api<Quote>(`requests/${r.id}/preview`,{grace}));return;}
+        await api("requests/offer",{id:r.id,grace,previewFingerprint:offer.fingerprint});
+        await refresh();notify("Contrapropuesta enviada. Queda pendiente la respuesta del cliente.");onClose();
+      } catch(e) {
+        const issue=errorMessage(e);
+        if(issue.status===409){setOffer(null);await refresh();}
+        setError(issue);
+      }
+    });
+  }
+  async function reply(action:"aceptar"|"rechazar") {
+    await submission.run(async()=>{
+      setError(null);
+      try {
+        const payload={id:r.id,action,previewFingerprint:r.counteroffer_fingerprint};
+        const result=await api<{creditId:string|null}>("requests/offer/reply",{...payload,idempotencyKey:key(payload)});
+        await refresh();
+        if(result.creditId){notify("Contrapropuesta aceptada. El crédito quedó registrado.");go("cronograma",result.creditId);}
+        else {notify("Contrapropuesta rechazada. La solicitud se cerró.");onClose();}
+      } catch(e){const issue=errorMessage(e);setError(issue);if(issue.status===409)await refresh();}
+    });
+  }
   async function approve() {
     await submission.run(async()=>{
       setError(null);
@@ -224,18 +277,34 @@ function RequestDetail({request:r,client,readOnly,onClose,refresh,notify,go}:{
   if(reject)return <EditForm title="Rechazar solicitud" submitLabel="Confirmar rechazo" onClose={()=>setReject(false)} onSave={async(f,k)=>{
     await api("requests/resolve",{id:r.id,action:"rechazar",note:textValue(f,"note"),idempotencyKey:k});await refresh();notify("Solicitud rechazada.");onClose();
   }}>{err=><Field label="Motivo para el cliente" hint="Explique por qué se rechaza esta compra." error={err}><textarea name="note" rows={3} required maxLength={300}/></Field>}</EditForm>;
-  return <Modal wide={!!schedule} title={r.package_name} onClose={onClose} busy={submission.busy}>
+  return <Modal wide={!!(schedule||offer||counteroffer)} title={r.package_name} onClose={onClose} busy={submission.busy}>
     <div className="modal-body form-stack" ref={region}>
       <div className="split"><p>{!client&&r.client_name+" · "}{date(r.purchase_date)} · {fmt(r.amount,r.currency)}</p><Badge status={r.status}/></div>
       {r.note&&<p className="banner">{r.note}</p>}
-      <Notice error={error??(pending&&r.review_issue?{error:r.review_issue}:null)}/>
-      {schedule?<div><h3>{preview?"Vista previa actual":"Cotización enviada"}</h3><QuoteSummary schedule={schedule}/></div>
+      <Notice error={error??((pending||waiting)&&r.review_issue?{error:r.review_issue}:null)}/>
+      {waiting&&<p className="banner" role="status">{client?"La tienda ajustó la cotización. Revise el cronograma y confirme si acepta las nuevas condiciones.":"La contrapropuesta está pendiente de la respuesta del cliente."}</p>}
+      {counteroffer&&<div><h3>{r.status==="APROBADA"?"Cronograma aceptado":"Contrapropuesta de la tienda"}</h3><QuoteSummary schedule={counteroffer.schedule}/></div>}
+      {schedule?(counteroffer||offer?<details className="full-schedule"><summary>Cotización original</summary><QuoteSummary schedule={schedule}/></details>
+        :<div><h3>{preview?"Vista previa actual":"Cotización enviada"}</h3><QuoteSummary schedule={schedule}/></div>)
         :pending&&<p>La solicitud se registró antes de guardar las cotizaciones. La tienda debe generar y revisar la vista previa antes de aprobarla.</p>}
+      {mayEdit&&grace!==null&&<form className="form-stack" onSubmit={e=>{e.preventDefault();void prepareOffer();}}>
+        <GraceFields value={grace} onChange={editGrace} disabled={submission.busy}/>
+        {offer&&<div aria-live="polite"><h3>Vista previa de la contrapropuesta</h3><QuoteSummary schedule={offer.schedule}/></div>}
+        <div className="form-actions">
+          <button className="secondary" type="button" onClick={()=>editGrace(null)} disabled={submission.busy}>Volver a la solicitud</button>
+          <button className="primary" disabled={submission.busy}>{submission.busy?"Procesando…":offer?"Enviar contrapropuesta":"Ver contrapropuesta"}</button>
+        </div>
+      </form>}
       <div className="form-actions">
         {pending&&client&&<button className="secondary" onClick={()=>void cancel()} disabled={submission.busy}>{submission.busy?"Cancelando…":"Cancelar solicitud"}</button>}
-        {pending&&!client&&!readOnly&&<>
+        {mayEdit&&grace===null&&<>
           <button className="secondary" onClick={()=>setReject(true)} disabled={submission.busy}>Rechazar</button>
+          <button className="secondary" onClick={()=>editGrace(r.grace)} disabled={submission.busy||r.grace.length===1&&!r.review_issue}>Cambiar gracia</button>
           <button className="primary" onClick={()=>void approve()} disabled={submission.busy}>{submission.busy?"Procesando…":schedule?"Aprobar solicitud":"Generar vista previa"}</button>
+        </>}
+        {waiting&&client&&<>
+          <button className="secondary" onClick={()=>void reply("rechazar")} disabled={submission.busy}>Rechazar contrapropuesta</button>
+          <button className="primary" onClick={()=>void reply("aceptar")} disabled={submission.busy||!!r.review_issue}>Aceptar y confirmar crédito</button>
         </>}
         {r.credit_id&&<button className="primary" onClick={()=>go("cronograma",r.credit_id!)}>Ver crédito <ArrowRight size={17}/></button>}
       </div>
@@ -257,9 +326,9 @@ export function Requests({data,refresh,notify,go,selected}:{data:Data;refresh:Re
       {data.requests.length?<div className="record-list">{data.requests.map(r=><article className="record request-record" key={r.id}>
         <div><strong>{r.package_name}</strong><small>{!client&&r.client_name+" · "}{date(r.purchase_date)}</small></div>
         <div><b className="mono">{fmt(r.amount,r.currency)}</b><small>{installmentLabel(r.months,r.frequency)}</small></div>
-        <div><Badge status={r.status}/>{r.note&&<small>{r.note}</small>}{r.status==="PENDIENTE"&&r.review_issue&&<small>{r.review_issue}</small>}</div>
+        <div><Badge status={r.status}/>{r.note&&<small>{r.note}</small>}{(r.status==="PENDIENTE"||r.status==="CONTRAOFERTA")&&r.review_issue&&<small>{r.review_issue}</small>}</div>
         <div className="row-actions">
-          <button className={r.status==="PENDIENTE"&&!client?"secondary":"text-button"} onClick={()=>go("solicitudes",r.id)}>{r.status==="PENDIENTE"&&!client?"Revisar solicitud":"Ver solicitud"}</button>
+          <button className={(r.status==="PENDIENTE"&&!client||r.status==="CONTRAOFERTA"&&client)?"secondary":"text-button"} onClick={()=>go("solicitudes",r.id)}>{r.status==="CONTRAOFERTA"?"Ver contrapropuesta":r.status==="PENDIENTE"&&!client?"Revisar solicitud":"Ver solicitud"}</button>
           {r.credit_id&&<button className="text-button" onClick={()=>go("cronograma",r.credit_id!)}>Ver crédito <ArrowRight size={16}/></button>}
         </div>
       </article>)}</div>:<Empty>{client?"Aún no ha enviado solicitudes. Puede empezar en el catálogo.":"No hay solicitudes de compra."}</Empty>}

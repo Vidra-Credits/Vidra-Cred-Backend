@@ -12,7 +12,7 @@ url.pathname="/"+dbName;process.env.DATABASE_URL=url.toString();
 const {pool,transaction}=await import("../src/lib/db");
 const {migrate,seed}=await import("../scripts/setup");
 const {actorFromRow,hashPassword,verifyPassword}=await import("../src/lib/security");
-const {registerClient,createRequest,cancelRequest,resolveRequest,previewRequest,publicStores}=await import("../src/lib/selfservice");
+const {registerClient,createRequest,cancelRequest,resolveRequest,previewRequest,offerRequest,respondToOffer,publicStores}=await import("../src/lib/selfservice");
 const {bootstrap,getQuote,loadCredits,registerCredit,registerPayment,saveEntity}=await import("../src/lib/service");
 let business:ReturnType<typeof actorFromRow>,customer:ReturnType<typeof actorFromRow>,other:ReturnType<typeof actorFromRow>;
 before(async()=>{await transaction(async db=>{await migrate(db);await seed(db);});
@@ -255,6 +255,54 @@ test("solicitud mensual conserva su frecuencia hasta la aprobación",async()=>{
   await resolveRequest(business,{id:req.id,action:"aprobar"});
   const credit=(await loadCredits(pool,IDS.store,actor.clientId!))[0];
   assert.equal(credit.schedule.input.frequency,"MENSUAL");assert.equal(credit.schedule.rows.length,3);
+});
+
+test("cliente y tienda negocian la gracia por cuota y solo se emite el cronograma aceptado",async()=>{
+  const actor=await registerClient({storeId:IDS.store,name:"Cliente gracia mensual",document:"49567802",email:"gracia@correo.test",password:"clave-segura-1",currency:"PEN"});
+  const account=newClient({id:actor.clientId,document:"49567802",name:"Cliente gracia mensual",approval:"APROBADO"});
+  await saveEntity(business,"clients",account);
+  const input={...quoteInput(actor,IDS.frascos,3),grace:"TPS"};
+  const original=await getQuote(pool,actor,input);
+  const request={...requestInput(IDS.frascos,3),grace:input.grace,previewFingerprint:original.fingerprint};
+  const {id}=await createRequest(actor,request);
+  await assert.rejects(()=>previewRequest(other,id,{grace:"PSS"}),{status:404});
+  await assert.rejects(()=>previewRequest(business,id,{grace:"STS"}),{field:"grace"});
+  const proposed=await previewRequest(business,id,{grace:"PSS"});
+  const offer={id,grace:"PSS",previewFingerprint:proposed.fingerprint};
+  await assert.rejects(()=>offerRequest(business,{...offer,previewFingerprint:original.fingerprint}),{status:409});
+  await offerRequest(business,offer);
+  assert.equal((await offerRequest(business,offer)).replayed,true);
+  assert.equal((await createRequest(actor,request)).id,id);
+
+  const data=await bootstrap(actor);
+  const stored=data.requests.find(row=>row.id===id)!;
+  assert.equal(stored.status,"CONTRAOFERTA");
+  assert.equal(data.credits.length,0);
+  assert.deepEqual(stored.quote_snapshot.schedule,original.schedule);
+  assert.deepEqual(stored.counteroffer_snapshot.schedule,proposed.schedule);
+  await assert.rejects(()=>resolveRequest(business,{id,action:"aprobar"}),{status:409});
+  const reply={id,action:"aceptar",previewFingerprint:stored.counteroffer_fingerprint,idempotencyKey:randomUUID()};
+  await assert.rejects(()=>respondToOffer(business,reply),{status:403});
+  await assert.rejects(()=>respondToOffer(customer,reply),{status:404});
+  await assert.rejects(()=>respondToOffer(actor,{...reply,previewFingerprint:original.fingerprint}),{status:409});
+  const [done,retry]=await Promise.all([respondToOffer(actor,reply),respondToOffer(actor,reply)]);
+  assert.equal(done.creditId,retry.creditId);
+  const approved=await bootstrap(actor);
+  assert.equal(approved.credits.length,1);
+  assert.equal(approved.credits[0].id,done.creditId);
+  assert.deepEqual(approved.credits[0].schedule,proposed.schedule);
+  assert.equal(approved.requests.find(row=>row.id===id)?.status,"APROBADA");
+
+  const next=await createRequest(actor,await quoted(actor,IDS.frascos,2));
+  const freshOffer=await previewRequest(business,next.id,{grace:"TS"});
+  await offerRequest(business,{id:next.id,grace:"TS",previewFingerprint:freshOffer.fingerprint});
+  await saveEntity(business,"clients",{...account,tea:"0.23"});
+  const nextReply={id:next.id,previewFingerprint:freshOffer.fingerprint,idempotencyKey:randomUUID()};
+  await assert.rejects(()=>respondToOffer(actor,{...nextReply,action:"aceptar"}),/Cambió la tasa/);
+  await respondToOffer(actor,{...nextReply,action:"rechazar"});
+  const rejected=await bootstrap(actor);
+  assert.equal(rejected.requests.find(row=>row.id===next.id)?.status,"CANCELADA");
+  assert.equal(rejected.credits.length,1);
 });
 
 test("la tienda puede registrar directamente una venta quincenal",async()=>{

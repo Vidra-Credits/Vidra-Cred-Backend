@@ -19,6 +19,10 @@ export const registerSchema=z.object({
 export const requestSchema=quoteSchema.pick({packageId:true,frequency:true,months:true,grace:true}).extend({previewFingerprint:fingerprintSchema,idempotencyKey:uuid});
 export const resolveSchema=z.object({id:uuid,action:z.enum(["aprobar","rechazar"]),note:z.string().trim().max(300).default(""),previewFingerprint:fingerprintSchema.optional(),idempotencyKey:uuid.optional()}).strict();
 export const cancelSchema=z.object({id:uuid}).strict();
+const graceEditSchema=quoteSchema.pick({grace:true});
+const offerSchema=graceEditSchema.extend({id:uuid,previewFingerprint:fingerprintSchema});
+const offerReplySchema=z.object({id:uuid,action:z.enum(["aceptar","rechazar"]),
+  previewFingerprint:fingerprintSchema,idempotencyKey:uuid}).strict();
 
 export async function publicStores() {
   const {rows}=await pool.query("SELECT id,name,business FROM stores WHERE active ORDER BY name");
@@ -55,7 +59,7 @@ export async function createRequest(actor:Actor,raw:unknown) {
     await db.query("SELECT id FROM clients WHERE id=$1 AND store_id=$2 FOR UPDATE",[actor.clientId,actor.storeId]);
     const prior=await db.query("SELECT id,client_id,package_id,months,grace,frequency,quote_fingerprint FROM purchase_requests WHERE idempotency_key=$1",[v.idempotencyKey]);
     if(prior.rows[0]) {const p=prior.rows[0];if(p.client_id!==actor.clientId||p.package_id!==v.packageId||p.months!==v.months||p.grace!==v.grace||p.frequency!==v.frequency||p.quote_fingerprint!==v.previewFingerprint)throw new RuleError("La clave ya se utilizó para otra solicitud.","general",409);return {id:p.id,replayed:true};}
-    const pending=await db.query("SELECT count(*)::int n FROM purchase_requests WHERE client_id=$1 AND status='PENDIENTE'",[actor.clientId]);
+    const pending=await db.query("SELECT count(*)::int n FROM purchase_requests WHERE client_id=$1 AND status IN ('PENDIENTE','CONTRAOFERTA')",[actor.clientId]);
     if(pending.rows[0].n>=MAX_PENDING_REQUESTS)throw new RuleError(`Ya tiene ${MAX_PENDING_REQUESTS} solicitudes en espera. Espere la respuesta de la tienda o cancele alguna.`,"general",409);
     const input={storeId:actor.storeId!,clientId:actor.clientId!,packageId:v.packageId,purchaseDate:today(),months:v.months,grace:v.grace,frequency:v.frequency};
     const quote=await getQuote(db,actor,input,true);
@@ -89,22 +93,25 @@ type StoredRequest={
   months:number;grace:string;frequency:"MENSUAL"|"QUINCENAL";
   status:string;note:string;credit_id:string|null;resolved_by:string|null;resolution_key:string|null;
   quote_fingerprint:string|null;quote_snapshot:QuoteSnapshot|null;
+  counteroffer_fingerprint:string|null;counteroffer_snapshot:QuoteSnapshot|null;
 };
 async function readRequest(db:DB,actor:Actor,id:string,lock=false) {
   const found=await db.query<StoredRequest>("SELECT * FROM purchase_requests WHERE id=$1"+(lock?" FOR UPDATE":""),[id]);
   const r=found.rows[0];
-  if(!r)throw new RuleError("Solicitud no disponible.","general",404);
+  if(!r||(actor.role==="CLIENTE"&&r.client_id!==actor.clientId))throw new RuleError("Solicitud no disponible.","general",404);
   requireStore(actor,r.store_id);
   return r;
 }
 function requestInput(r:StoredRequest):QuoteInput {
   return {storeId:r.store_id,clientId:r.client_id,packageId:r.package_id,purchaseDate:r.purchase_date,months:r.months,grace:r.grace,frequency:r.frequency};
 }
-export async function previewRequest(actor:Actor,id:string) {
+export async function previewRequest(actor:Actor,id:string,graceEdit?:unknown) {
   requireRole(actor,["NEGOCIO","SISTEMA"]);
   const r=await readRequest(pool,actor,uuid.parse(id));
   if(r.status!=="PENDIENTE")throw new RuleError("Esta solicitud ya fue atendida.","general",409);
-  return getQuote(pool,actor,requestInput(r));
+  const input=requestInput(r);
+  if(graceEdit!==undefined)input.grace=graceEditSchema.parse(graceEdit).grace;
+  return getQuote(pool,actor,input);
 }
 function changedTerms(before:QuoteSnapshot,after:QuoteSnapshot) {
   const {price,rate,calendar}=before.terms, current=after.terms;
@@ -113,6 +120,65 @@ function changedTerms(before:QuoteSnapshot,after:QuoteSnapshot) {
   if(calendar.cutDay!==current.calendar.cutDay||calendar.payDay!==current.calendar.payDay)return "Cambió el calendario de corte y pago.";
   return "Cambió el cronograma de la cotización.";
 }
+export async function offerRequest(actor:Actor,raw:unknown) {
+  requireRole(actor,["NEGOCIO","SISTEMA"]);
+  const v=offerSchema.parse(raw);
+  return transaction(async db=>{
+    const r=await readRequest(db,actor,v.id,true);
+    if(r.counteroffer_fingerprint===v.previewFingerprint&&r.counteroffer_snapshot?.schedule.input.grace===v.grace)
+      return {id:r.id,replayed:true};
+    if(r.status!=="PENDIENTE")throw new RuleError("Esta solicitud ya fue atendida.","general",409);
+    await db.query("SELECT id FROM clients WHERE id=$1 AND store_id=$2 FOR UPDATE",[r.client_id,r.store_id]);
+    const quote=await getQuote(db,actor,{...requestInput(r),grace:v.grace},true);
+    if(quote.fingerprint!==v.previewFingerprint)
+      throw new RuleError("Las condiciones cambiaron. Vuelva a cotizar la contrapropuesta.","previewFingerprint",409);
+    if(r.grace===v.grace&&(!r.quote_snapshot||isDeepStrictEqual(r.quote_snapshot.schedule,quote.schedule)&&
+      isDeepStrictEqual(r.quote_snapshot.terms,quote.terms)))
+      throw new RuleError("Cambie la gracia de alguna cuota para enviar una contrapropuesta.","grace");
+    const snapshot:QuoteSnapshot={schedule:quote.schedule,terms:quote.terms,packageName:quote.packageName};
+    await db.query(`UPDATE purchase_requests SET status='CONTRAOFERTA',counteroffer_fingerprint=$2,
+      counteroffer_snapshot=$3,review_issue=NULL WHERE id=$1`,[r.id,quote.fingerprint,JSON.stringify(snapshot)]);
+    await audit(db,actor,"ENVIAR_CONTRAPROPUESTA",r.id,{originalGrace:r.grace,offeredGrace:v.grace},r.store_id);
+    return {id:r.id,replayed:false};
+  });
+}
+
+export async function respondToOffer(actor:Actor,raw:unknown) {
+  requireRole(actor,["CLIENTE"]);
+  const v=offerReplySchema.parse(raw);
+  const status=v.action==="aceptar"?"APROBADA":"CANCELADA";
+  const result=await transaction(async db=>{
+    const r=await readRequest(db,actor,v.id,true);
+    if(r.status===status&&r.resolution_key===v.idempotencyKey&&r.resolved_by===actor.id&&
+      r.counteroffer_fingerprint===v.previewFingerprint)return {id:r.id,creditId:r.credit_id,replayed:true};
+    const snapshot=r.counteroffer_snapshot;
+    if(r.status!=="CONTRAOFERTA"||!snapshot||r.counteroffer_fingerprint!==v.previewFingerprint)
+      throw new RuleError("La contrapropuesta ya no está disponible. Actualice sus solicitudes.","general",409);
+
+    let creditId:string|null=null;
+    if(v.action==="aceptar") {
+      const input={...requestInput(r),grace:snapshot.schedule.input.grace};
+      await db.query("SELECT id FROM clients WHERE id=$1 AND store_id=$2 FOR UPDATE",[r.client_id,r.store_id]);
+      const reviewIssue=async(reason:string)=>{
+        const issue=reason+" Puede rechazar la contrapropuesta y volver a solicitar la compra.";
+        await db.query("UPDATE purchase_requests SET review_issue=$2 WHERE id=$1",[r.id,issue]);
+        return {issue};
+      };
+      let quote;
+      try {quote=await getQuote(db,actor,input,true);}
+      catch(e) {if(e instanceof RuleError)return reviewIssue(e.message);throw e;}
+      if(quote.fingerprint!==r.counteroffer_fingerprint)return reviewIssue(changedTerms(snapshot,quote));
+      creditId=await insertCredit(db,actor,input,snapshot.schedule,snapshot.packageName,randomUUID());
+    }
+    await db.query(`UPDATE purchase_requests SET status=$2,credit_id=$3,resolved_by=$4,
+      resolved_at=now(),resolution_key=$5,review_issue=NULL WHERE id=$1`,[r.id,status,creditId,actor.id,v.idempotencyKey]);
+    await audit(db,actor,creditId?"ACEPTAR_CONTRAPROPUESTA":"RECHAZAR_CONTRAPROPUESTA",r.id,{creditId},r.store_id);
+    return {id:r.id,creditId,replayed:false};
+  });
+  if("issue" in result)throw new RuleError(result.issue,"previewFingerprint",409);
+  return result;
+}
+
 export async function resolveRequest(actor:Actor,raw:unknown) {
   requireRole(actor,["NEGOCIO","SISTEMA"]);
   const v=resolveSchema.parse(raw);

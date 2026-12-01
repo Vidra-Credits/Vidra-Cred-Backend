@@ -36,8 +36,8 @@ Abra **http://localhost:3001**. Use perfiles de navegador diferentes para Client
 
 La contraseña inicial de las cuentas ficticias es `Vidra2026!`. Se puede configurar `DEMO_PASSWORD` antes de la primera carga.
 
-1. Cliente. En el catálogo, cotice **Frascos de vidrio de 20 ml** a dos meses. Elija **Quincenal** para cuatro cuotas o **Mensual** para dos y envíe la solicitud.
-2. Tienda. Abra **Solicitudes**, revise el cronograma y apruebe. En la ventana de Cliente, abra **Mis solicitudes → Ver crédito** para mostrar el mismo contrato.
+1. Cliente. En el catálogo, cotice **Frascos de vidrio de 20 ml** a dos meses. Elija **Quincenal** para cuatro cuotas o **Mensual** para dos, seleccione la gracia de la primera cuota y envíe la solicitud.
+2. Tienda. En **Solicitudes**, revise la cotización. Apruebe la propuesta original o use **Cambiar gracia**, revise el recálculo y pulse **Enviar contrapropuesta**. El cliente verá un aviso en **Mis solicitudes**, donde puede comparar ambas cotizaciones y aceptar o rechazar la contrapropuesta. Al aceptar se emite el crédito con ese cronograma.
 3. Tienda. En **Créditos**, abra el caso histórico de cosmética (`VC-000002`). Con la última cuota pendiente, use el **15/10/2026** como fecha de pago del ejemplo. Todas sus cuotas que amortizan son de **S/ 718.22**; la mora de 10 días es **S/ 6.01** y el total es **S/ 724.23**. Muestre el pago recibido y el corte mensual.
 4. Sistema. Abra los catálogos de **Vidra Envases Demo** y **Bodega Aurora Demo**. Entre al **Simulador** desde la cabecera e ingrese el monto, las TEA y el calendario. Cuando aparezca el cronograma, edite las cuotas y use el botón **ƒ** para ver las fórmulas.
 

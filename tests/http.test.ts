@@ -85,19 +85,19 @@ test("HTTP: modo invitado de solo lectura, datos personales enmascarados y sin a
   const input={storeId:IDS.store,clientId:IDS.nutra,packageId:IDS.goteros,purchaseDate:"2026-07-08",months:1,grace:"S"};
   assert.equal((await request("/api/simulate",input,cookie)).status,200);
   // Cualquier escritura queda bloqueada con 403, incluso con cuerpo válido.
-  for(const path of ["/api/credits","/api/payments","/api/stores","/api/clients","/api/packages","/api/requests","/api/requests/resolve","/api/requests/cancel"])
+  for(const path of ["/api/credits","/api/payments","/api/stores","/api/clients","/api/packages","/api/requests","/api/requests/resolve","/api/requests/cancel","/api/requests/offer","/api/requests/offer/reply"])
     assert.equal((await request(path,{},cookie)).status,403,path);
   assert.equal((await request("/api/auth/logout",{},cookie)).status,200);assert.equal((await request("/api/bootstrap",undefined,cookie)).status,401);
 });
 
-test("HTTP: cotización persistida, crédito compartido y simulador con sesión Sistema",async()=>{
+test("HTTP: contrapropuesta aceptada, crédito compartido y simulador con sesión Sistema",async()=>{
   async function login(role:string) {
     const res=await request("/api/auth/login",{email:role+"@vidracred.local",password:process.env.DEMO_PASSWORD??"Vidra2026!"});
     assert.equal(res.status,200);
     return res.headers.get("set-cookie")!.split(";")[0];
   }
   const [client,shop,other,system]=await Promise.all(["cliente","tienda","aurora","sistema"].map(login));
-  const config={packageId:IDS.goteros,months:2,grace:"SSSS",frequency:"QUINCENAL"};
+  const config={packageId:IDS.goteros,months:2,grace:"TPSS",frequency:"QUINCENAL"};
   assert.equal((await request("/api/simulate",{...config,frequency:"SEMANAL"},client)).status,422);
   const quoteResponse=await request("/api/simulate",config,client);
   assert.equal(quoteResponse.status,200);
@@ -112,13 +112,22 @@ test("HTTP: cotización persistida, crédito compartido y simulador con sesión 
   assert.equal(sent.status,201);const {id}=await sent.json();
   assert.equal((await (await request("/api/requests",payload,client)).json()).id,id);
   assert.equal((await request("/api/requests/"+id+"/preview",undefined,other)).status,404);
-  const res=await request("/api/requests/resolve",{id,action:"aprobar",idempotencyKey:crypto.randomUUID()},shop);
+  const revised=await request(`/api/requests/${id}/preview`,{grace:"PSSS"},shop);
+  assert.equal(revised.status,200);
+  const revision=await revised.json();
+  assert.equal((await request("/api/requests/offer",{id,grace:"PSSS",previewFingerprint:revision.fingerprint},shop)).status,200);
+  const waiting=await (await request("/api/bootstrap",undefined,client)).json();
+  const pending=waiting.requests.find((r:{id:string})=>r.id===id);
+  assert.equal(pending.status,"CONTRAOFERTA");assert.equal(pending.credit_id,null);
+  assert.deepEqual(pending.quote_snapshot.schedule,schedule);
+  assert.deepEqual(pending.counteroffer_snapshot.schedule,revision.schedule);
+  const res=await request("/api/requests/offer/reply",{id,action:"aceptar",previewFingerprint:pending.counteroffer_fingerprint,idempotencyKey:crypto.randomUUID()},client);
   assert.equal(res.status,200);const {creditId}=await res.json();
   for(const cookie of [client,shop]) {
     const data=await (await request("/api/bootstrap",undefined,cookie)).json();
     assert.equal(data.requests.find((r:{id:string})=>r.id===id).credit_id,creditId);
     assert.equal(data.requests.find((r:{id:string})=>r.id===id).frequency,"QUINCENAL");
-    assert.deepEqual(data.credits.find((c:{id:string})=>c.id===creditId).schedule,schedule);
+    assert.deepEqual(data.credits.find((c:{id:string})=>c.id===creditId).schedule,revision.schedule);
   }
   const simulator=await fetch(base+"/simulador",{headers:{Cookie:system},redirect:"manual"});
   assert.equal(simulator.status,200);assert.match(await simulator.text(),/Cronograma editable/);

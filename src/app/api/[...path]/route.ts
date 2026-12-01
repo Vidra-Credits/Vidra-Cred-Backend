@@ -4,7 +4,7 @@ import {ZodError} from "zod";
 import {pool,transaction} from "@/lib/db";
 import {hashToken,sessionActor,verifyPassword,actorFromRow,audit,GUEST_EMAIL} from "@/lib/security";
 import {RuleError,today} from "@/lib/finance";
-import {cancelRequest,createRequest,previewRequest,publicStores,registerClient,resolveRequest} from "@/lib/selfservice";
+import {cancelRequest,createRequest,offerRequest,previewRequest,publicStores,registerClient,resolveRequest,respondToOffer} from "@/lib/selfservice";
 import {bootstrap,getProductImage,getQuote,quoteSchema,registerCredit,registerPayment,saveEntity} from "@/lib/service";
 import {MAX_IMAGE_BYTES} from "@/lib/product-image";
 
@@ -118,8 +118,12 @@ async function handle(req:NextRequest,context:{params:Promise<{path:string[]}>})
       return NextResponse.json(await getQuote(pool,actor,input));
     }
     if(path==="requests"&&req.method==="POST")return NextResponse.json(await createRequest(actor,await req.json()),{status:201});
-    if(segments.length===3&&segments[0]==="requests"&&segments[2]==="preview"&&req.method==="GET")
-      return NextResponse.json(await previewRequest(actor,segments[1]));
+    if(segments.length===3&&segments[0]==="requests"&&segments[2]==="preview") {
+      if(req.method==="GET")return NextResponse.json(await previewRequest(actor,segments[1]));
+      if(req.method==="POST")return NextResponse.json(await previewRequest(actor,segments[1],await req.json()));
+    }
+    if(path==="requests/offer"&&req.method==="POST")return NextResponse.json(await offerRequest(actor,await req.json()));
+    if(path==="requests/offer/reply"&&req.method==="POST")return NextResponse.json(await respondToOffer(actor,await req.json()));
     if(path==="requests/cancel"&&req.method==="POST")return NextResponse.json(await cancelRequest(actor,await req.json()));
     if(path==="requests/resolve"&&req.method==="POST")return NextResponse.json(await resolveRequest(actor,await req.json()));
     if(path==="credits"&&req.method==="POST")return NextResponse.json(await registerCredit(actor,await req.json()),{status:201});

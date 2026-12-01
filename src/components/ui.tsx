@@ -73,13 +73,13 @@ export function csvDownload(name:string,headers:string[],rows:(string|number)[][
 export const statusLabels:Record<string,string>={
   PAGADA:"Pagada",VENCIDA:"Vencida",VENCE_HOY:"Vence hoy",POR_VENCER:"Por vencer",
   GRACIA_TOTAL:"Gracia total",GRACIA_PROGRAMADA:"Gracia programada",NO_ORIGINADO:"Por originar",
-  PENDIENTE:"En revisión",APROBADA:"Aprobada",APROBADO:"Aprobada",RECHAZADA:"Rechazada",
+  PENDIENTE:"En revisión",CONTRAOFERTA:"Pendiente de aceptación",APROBADA:"Aprobada",APROBADO:"Aprobada",RECHAZADA:"Rechazada",
   RECHAZADO:"Rechazada",CANCELADA:"Cancelada",ACTIVA:"Activa",INACTIVA:"Inactiva",
   PACTADA:"Pactada",SIMULADA:"Simulada",AJUSTADA:"Ajustada"
 };
 const tones:Record<string,string>={
   PAGADA:"positive",APROBADA:"positive",APROBADO:"positive",ACTIVA:"positive",
-  VENCIDA:"danger",RECHAZADA:"danger",RECHAZADO:"danger",VENCE_HOY:"warning",PENDIENTE:"warning",AJUSTADA:"warning",
+  VENCIDA:"danger",RECHAZADA:"danger",RECHAZADO:"danger",VENCE_HOY:"warning",PENDIENTE:"warning",CONTRAOFERTA:"warning",AJUSTADA:"warning",
   POR_VENCER:"info",SIMULADA:"info",GRACIA_TOTAL:"grace",GRACIA_PROGRAMADA:"grace"
 };
 export function Badge({status}:{status:string}) {

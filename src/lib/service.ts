@@ -236,12 +236,13 @@ async function readWorkspace(db:DB,actor:Actor,requestedStore?:string) {
   const credits=await loadCredits(db,storeId,clientId??undefined);
   const trail=clientId?{rows:[]}:await db.query("SELECT a.action,a.entity_id,a.details,a.created_at,u.name user_name FROM audit a LEFT JOIN users u ON u.id=a.user_id WHERE a.store_id=$1 AND a.action<>'INICIAR_SESION' ORDER BY a.id DESC LIMIT 20",[storeId]);
   const requests=await db.query(`SELECT r.id,r.client_id,r.package_id,r.purchase_date,r.months,r.grace,r.frequency,r.status,r.credit_id,r.note,
-      r.created_at,r.resolved_at,r.review_issue,r.quote_snapshot,c.name client_name,
+      r.created_at,r.resolved_at,r.review_issue,r.quote_snapshot,r.counteroffer_fingerprint,r.counteroffer_snapshot,c.name client_name,
       COALESCE(r.quote_snapshot->>'packageName',p.name) package_name,
       COALESCE(r.quote_snapshot#>>'{schedule,input,amount}',p.amount::text) amount,
       COALESCE(r.quote_snapshot#>>'{schedule,input,currency}',p.currency) currency
       FROM purchase_requests r JOIN clients c ON c.id=r.client_id JOIN packages p ON p.id=r.package_id
-      WHERE r.store_id=$1 AND ($2::uuid IS NULL OR r.client_id=$2) ORDER BY (r.status='PENDIENTE') DESC,r.created_at DESC`,[storeId,clientId]);
+      WHERE r.store_id=$1 AND ($2::uuid IS NULL OR r.client_id=$2)
+      ORDER BY (r.status IN ('PENDIENTE','CONTRAOFERTA')) DESC,r.created_at DESC`,[storeId,clientId]);
   // Al invitado no se le entregan datos personales: documento enmascarado, sin teléfono ni dirección.
   const clientRows=actor.readOnly?clients.rows.map(c=>({...c,document:"•".repeat(Math.max(0,String(c.document).length-3))+String(c.document).slice(-3),phone:"",address:""})):clients.rows;
   return {actor,stores:stores.rows,storeId,clients:clientRows,packages:packages.rows,credits,audit:trail.rows,requests:requests.rows};

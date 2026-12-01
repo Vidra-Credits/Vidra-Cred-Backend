@@ -16,9 +16,10 @@ export type PackageRow={
 };
 export type RequestRow={
   id:string;client_id:string;package_id:string;purchase_date:string;months:number;
-  frequency:Frequency;grace:string;status:"PENDIENTE"|"APROBADA"|"RECHAZADA"|"CANCELADA";
+  frequency:Frequency;grace:string;status:"PENDIENTE"|"CONTRAOFERTA"|"APROBADA"|"RECHAZADA"|"CANCELADA";
   credit_id:string|null;note:string;created_at:string;resolved_at:string|null;client_name:string;
   package_name:string;amount:string;currency:Currency;review_issue:string|null;quote_snapshot:QuoteSnapshot|null;
+  counteroffer_fingerprint:string|null;counteroffer_snapshot:QuoteSnapshot|null;
 };
 export type Data={actor:Actor;storeId:string|null;stores:StoreRow[];clients:ClientRow[];packages:PackageRow[];credits:Credit[];requests:RequestRow[]};
 export type View="panel"|"clientes"|"paquetes"|"compra"|"simulador"|"cronograma"|"pagos"|"corte"|"portal"|"tiendas"|"catalogo"|"solicitudes"|"guia";
